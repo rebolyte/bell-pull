@@ -10,9 +10,9 @@ import { DatabaseSync } from "node:sqlite";
 
 /**
  * A custom Kysely Driver that uses the native "node:sqlite" module
- * available in Deno v2.x.
+ * available in Deno v2.x and Bun.
  */
-export class DenoSqliteDriver implements Driver {
+export class NodeSqliteDriver implements Driver {
   readonly #db: DatabaseSync;
 
   constructor(filename: string) {
@@ -25,7 +25,7 @@ export class DenoSqliteDriver implements Driver {
 
   // deno-lint-ignore require-await
   async acquireConnection(): Promise<DatabaseConnection> {
-    return new DenoSqliteConnection(this.#db);
+    return new NodeSqliteConnection(this.#db);
   }
 
   async beginTransaction(conn: DatabaseConnection): Promise<void> {
@@ -50,7 +50,7 @@ export class DenoSqliteDriver implements Driver {
   }
 }
 
-export class DenoSqliteConnection implements DatabaseConnection {
+export class NodeSqliteConnection implements DatabaseConnection {
   readonly #db: DatabaseSync;
 
   constructor(db: DatabaseSync) {
