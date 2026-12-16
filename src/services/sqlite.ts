@@ -23,7 +23,7 @@ export class NodeSqliteDriver implements Driver {
     // Native SQLite is synchronous and opens immediately in constructor
   }
 
-  // deno-lint-ignore require-await
+  // oxlint-disable-next-line require-await
   async acquireConnection(): Promise<DatabaseConnection> {
     return new NodeSqliteConnection(this.#db);
   }
@@ -44,7 +44,7 @@ export class NodeSqliteDriver implements Driver {
     // Single connection mode for SQLite, nothing to release back to pool
   }
 
-  // deno-lint-ignore require-await
+  // oxlint-disable-next-line require-await
   async destroy(): Promise<void> {
     this.#db.close();
   }
@@ -57,7 +57,7 @@ export class NodeSqliteConnection implements DatabaseConnection {
     this.#db = db;
   }
 
-  // deno-lint-ignore require-await
+  // oxlint-disable-next-line require-await
   async executeQuery<R>(compiledQuery: CompiledQuery<unknown>): Promise<QueryResult<R>> {
     const { sql, parameters } = compiledQuery;
     const stmt = this.#db.prepare(sql);
@@ -76,7 +76,7 @@ export class NodeSqliteConnection implements DatabaseConnection {
     }
   }
 
-  // deno-lint-ignore require-yield
+  // oxlint-disable-next-line require-yield
   async *streamQuery<R>(
     _compiledQuery: unknown,
     _chunkSize: number,

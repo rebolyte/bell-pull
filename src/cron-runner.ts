@@ -59,7 +59,7 @@ export const scheduleCron = (job: CronJob, container: Container) => {
 };
 
 export const registerPluginCrons = async (
-  // deno-lint-ignore no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   plugin: Plugin<any>,
   container: Container,
 ) => {

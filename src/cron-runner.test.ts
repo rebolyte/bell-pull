@@ -99,7 +99,7 @@ describe("cron-runner", () => {
       await registerPluginCrons(plugin, h.container);
 
       const { PluginsRpcService } = await import("./services/plugins-rpc.ts");
-      // deno-lint-ignore no-explicit-any
+      // oxlint-disable-next-line typescript/no-explicit-any
       const rpc = new PluginsRpcService(h.container, [plugin as Plugin<any>]);
       const result = await rpc.setPluginConfig("rpc-plugin", {
         "rpc-job-schedule": "30 6 * * *",

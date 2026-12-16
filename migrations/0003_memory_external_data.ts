@@ -1,4 +1,4 @@
-// deno-lint-ignore-file no-explicit-any
+/* oxlint-disable typescript/no-explicit-any */
 
 import { Kysely, sql } from "kysely";
 import { hasColumn } from "./helper.ts";
