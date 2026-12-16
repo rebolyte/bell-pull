@@ -1,7 +1,7 @@
 import { Google } from "arctic";
 import { DateTime } from "luxon";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import type { Container, OAuthClient, OAuthSetup, Plugin } from "../../types/index.ts";
+import type { Container, Deps, OAuthClient, OAuthSetup, Plugin } from "../../types/index.ts";
 import { type AppError, appError, pluginError } from "../../errors.ts";
 import { refreshPluginToken, registerOAuthRoutes } from "../../services/oauth.ts";
 import type { PluginConfig } from "../../domains/plugins/index.ts";
@@ -33,7 +33,7 @@ const isTokenExpired = (expiresAt: string | undefined): boolean => {
 };
 
 const getValidToken = (
-  container: Container,
+  container: Deps<"log" | "plugins">,
   pluginConfig: PluginConfig<GoogleCalendarConfig>,
 ): ResultAsync<string, AppError> => {
   const { log } = container;
@@ -103,7 +103,9 @@ const fetchCalendarEvents = (
   );
 };
 
-export const googleCalendarPlugin: Plugin<GoogleCalendarConfig> = {
+type PluginDeps = Deps<"config" | "log" | "memory" | "plugins">;
+
+export const googleCalendarPlugin: Plugin<GoogleCalendarConfig, PluginDeps> = {
   name: NAME,
   displayName: "Google Calendar",
   configSchema,

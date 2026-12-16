@@ -3,7 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { generateCodeVerifier, generateState } from "arctic";
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
-import type { Container, HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
+import type { Deps, HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
 import { type AppError, appError } from "../errors.ts";
 
 const dateToISO = (date: Date | null | undefined): string | null =>
@@ -14,11 +14,13 @@ const getBaseUrl = (req: Request): string => {
   return `${url.protocol}//${url.host}`;
 };
 
+export type OAuthDeps = Deps<"config" | "log" | "plugins">;
+
 const mountOAuthRoutes = (
   app: Hono<HonoEnv>,
   pluginName: string,
   oauth: OAuthSetup,
-  container: Container,
+  container: OAuthDeps,
 ): void => {
   const { createClient, scopes, createAuthorizationURL } = oauth;
   const basePath = `/oauth/${pluginName}`;
@@ -147,7 +149,7 @@ export const registerOAuthRoutes = (
   apps: ServerApps,
   pluginName: string,
   oauth: OAuthSetup,
-  container: Container,
+  container: OAuthDeps,
 ): void => {
   mountOAuthRoutes(apps.public, pluginName, oauth, container);
   mountOAuthRoutes(apps.admin, pluginName, oauth, container);
@@ -162,7 +164,7 @@ export type OAuthTokens = {
 export const refreshPluginToken = (
   pluginName: string,
   oauth: OAuthSetup,
-  container: Container,
+  container: Deps<"plugins">,
 ): ResultAsync<OAuthTokens, AppError> => {
   const { createClient } = oauth;
 

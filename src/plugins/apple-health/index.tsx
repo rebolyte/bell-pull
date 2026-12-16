@@ -1,7 +1,7 @@
 import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync } from "neverthrow";
-import type { Plugin } from "../../types/index.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { appError } from "../../errors.ts";
 import { secret } from "../../services/config-schema.ts";
 import type { MetricEntry } from "../../domains/metrics/schema.ts";
@@ -73,7 +73,9 @@ const toMetricEntries = (data: HealthData, date: string, pluginId?: number): Met
   ].filter((x): x is MetricEntry => x !== null);
 };
 
-export const appleHealthPlugin: Plugin<AppleHealthConfig> = {
+type PluginDeps = Deps<"log" | "memory" | "metrics" | "plugins">;
+
+export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
   name: NAME,
   displayName: "Apple Health",
   configSchema,

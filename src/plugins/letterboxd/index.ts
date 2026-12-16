@@ -2,7 +2,7 @@ import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import Parser from "rss-parser";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import type { Plugin } from "../../types/index.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { appError, pluginError } from "../../errors.ts";
 import { cron } from "../../services/config-schema.ts";
 
@@ -60,7 +60,9 @@ const fetchRecentDiary = (
   );
 };
 
-export const letterboxdPlugin: Plugin<LetterboxdConfig> = {
+type PluginDeps = Deps<"log" | "memory" | "plugins">;
+
+export const letterboxdPlugin: Plugin<LetterboxdConfig, PluginDeps> = {
   name: NAME,
   displayName: "Letterboxd",
   configSchema,

@@ -1,7 +1,7 @@
 import { OAuth2Client } from "arctic";
 import { DateTime } from "luxon";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import type { Container, OAuthClient, OAuthSetup, Plugin } from "../../types/index.ts";
+import type { Container, Deps, OAuthClient, OAuthSetup, Plugin } from "../../types/index.ts";
 import { type AppError, appError, pluginError } from "../../errors.ts";
 import { refreshPluginToken, registerOAuthRoutes } from "../../services/oauth.ts";
 import type { PluginConfig } from "../../domains/plugins/index.ts";
@@ -45,7 +45,7 @@ const isTokenExpired = (expiresAt: string | undefined): boolean => {
 };
 
 const getValidToken = (
-  container: Container,
+  container: Deps<"log" | "plugins">,
   pluginConfig: PluginConfig<TickTickConfig>,
 ): ResultAsync<string, AppError> => {
   const { log } = container;
@@ -171,7 +171,9 @@ const toTag = (projectName: string): string =>
     .trim()
     .replace(/\s+/g, "-");
 
-export const ticktickPlugin: Plugin<TickTickConfig> = {
+type PluginDeps = Deps<"config" | "log" | "memory" | "plugins">;
+
+export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
   name: NAME,
   displayName: "TickTick",
   configSchema,

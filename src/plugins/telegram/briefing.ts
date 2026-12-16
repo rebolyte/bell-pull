@@ -1,12 +1,7 @@
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
-import type { MessagesDomain } from "../../domains/messages/index.ts";
 import type { Bot } from "grammy";
 import { sendAndStoreMessage } from "./lib.ts";
-import type { AppConfig } from "../../services/config.ts";
-import type { LLMService } from "../../services/llm.ts";
-import type { MemoryDomain } from "../../domains/memory/index.ts";
-import type { PluginsDomain } from "../../domains/plugins/index.ts";
 import {
   DEFAULT_APOLOGY,
   DEFAULT_BACKSTORY,
@@ -17,15 +12,10 @@ import {
   type TelegramPrompts,
 } from "./prompt.ts";
 import { AppError, appError } from "../../errors.ts";
+import type { Deps } from "../../types/index.ts";
 import type { CategorizedMemories } from "../../domains/memory/schema.ts";
 
-type BriefingDeps = {
-  config: AppConfig;
-  llm: LLMService;
-  memory: MemoryDomain;
-  messages: MessagesDomain;
-  plugins: PluginsDomain;
-};
+type BriefingDeps = Deps<"config" | "llm" | "memory" | "messages" | "plugins">;
 
 type TelegramConfig = {
   backstory?: string;

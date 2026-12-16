@@ -7,14 +7,11 @@ import {
 import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import { ResultAsync } from "neverthrow";
-import type { Plugin } from "../../types/index.ts";
-import type { AppConfig } from "../../services/config.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { cron, textarea } from "../../services/config-schema.ts";
-import type { Logger } from "../../services/logger.ts";
 
-import type { LLMService } from "../../services/llm.ts";
-import { MEMORY_TAGS, type MemoryDomain } from "../../domains/memory/index.ts";
-import { METRIC_TAGS, type MetricsDomain } from "../../domains/metrics/index.ts";
+import { MEMORY_TAGS } from "../../domains/memory/index.ts";
+import { METRIC_TAGS } from "../../domains/metrics/index.ts";
 import {
   DEFAULT_APOLOGY,
   DEFAULT_BACKSTORY,
@@ -25,8 +22,6 @@ import {
   makeSystemPrompt,
   type TelegramPrompts,
 } from "./prompt.ts";
-import type { MessagesDomain } from "../../domains/messages/index.ts";
-import type { PluginsDomain } from "../../domains/plugins/index.ts";
 import { extractContext, handleBotError, makeBot, sendAndStoreMessage } from "./lib.ts";
 import { stripTags } from "../../utils/string.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
@@ -68,16 +63,11 @@ const resolvePrompts = (config?: TelegramConfig): TelegramPrompts => ({
 
 const stripAllTags = stripTags([...MEMORY_TAGS, ...METRIC_TAGS]);
 
-export type BotDeps = {
-  config: AppConfig;
-  log: Logger;
-  llm: LLMService;
-  memory: MemoryDomain;
-  metrics: MetricsDomain;
-  messages: MessagesDomain;
-  plugins: PluginsDomain;
-  retry?: RetryFn;
-};
+export type BotDeps =
+  & Deps<"config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins">
+  & {
+    retry?: RetryFn;
+  };
 
 export const handleStartCommand = async (
   ctx: CommandContext<Context>,
@@ -212,7 +202,7 @@ export const handleMessage = async (
   );
 };
 
-export const telegramPlugin: Plugin<TelegramConfig> = {
+export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   name: "telegram",
   configSchema,
   init: (apps, container) => {

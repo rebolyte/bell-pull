@@ -1,5 +1,4 @@
 import { Result, ResultAsync } from "neverthrow";
-import type { AppConfig } from "../../services/config.ts";
 import {
   type CreateMessageInput,
   type Message,
@@ -9,11 +8,10 @@ import {
 } from "./schema.ts";
 import { dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
-import type { Database } from "../../services/database.ts";
-import type { Logger } from "../../services/logger.ts";
+import type { Deps } from "../../types/index.ts";
 import type { LLMMessageParam } from "../../services/llm.ts";
 
-type MessagesDeps = { config: AppConfig; db: Database; log: Logger };
+type MessagesDeps = Deps<"config" | "db" | "log">;
 
 const storeChatMessage = ({ db, log }: MessagesDeps) =>
 (
