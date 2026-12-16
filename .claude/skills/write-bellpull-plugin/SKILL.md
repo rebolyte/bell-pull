@@ -90,14 +90,17 @@ export const myPlugin: Plugin<MyConfig> = {
               .andThen((items) =>
                 ResultAsync.combine(
                   items.map((item) =>
-                    memory.updateMemories({
-                      memories: [{ date: item.date, text: item.text }],
-                      editMemories: [],
-                      deleteMemories: [],
-                      response: "",
-                    }, pluginConfig)
+                    memory.updateMemories(
+                      {
+                        memories: [{ date: item.date, text: item.text }],
+                        editMemories: [],
+                        deleteMemories: [],
+                        response: "",
+                      },
+                      pluginConfig,
+                    ),
                   ),
-                ).map(() => ({ synced: items.length }))
+                ).map(() => ({ synced: items.length })),
               );
           });
       },
@@ -186,16 +189,14 @@ export const myOAuthPlugin: Plugin<MyOAuthConfig> = {
       name: `${NAME}-sync`,
       schedule: config?.syncSchedule ?? "0 */6 * * *",
       run: (container, job) => {
-        return container.plugins
-          .getConfig<MyOAuthConfig>(NAME)
-          .andThen((pluginConfig) => {
-            if (!pluginConfig) {
-              return errAsync(appError("plugin", `[${job.name}] Not configured`));
-            }
-            return getValidToken(container, pluginConfig)
-              .andThen((accessToken) => fetchWithToken(accessToken))
-              .andThen((data) => storeAsMemories(data, pluginConfig, container));
-          });
+        return container.plugins.getConfig<MyOAuthConfig>(NAME).andThen((pluginConfig) => {
+          if (!pluginConfig) {
+            return errAsync(appError("plugin", `[${job.name}] Not configured`));
+          }
+          return getValidToken(container, pluginConfig)
+            .andThen((accessToken) => fetchWithToken(accessToken))
+            .andThen((data) => storeAsMemories(data, pluginConfig, container));
+        });
       },
     },
   ],

@@ -29,9 +29,7 @@ export const PluginSettings = ({
     <div class="flex-row">
       <h2>{plugin.displayName}</h2>
       {plugin.hasOAuth && (
-        <span
-          class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}
-        >
+        <span class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}>
           {oauthStatus.connected ? "Connected" : "Not connected"}
         </span>
       )}
@@ -39,30 +37,26 @@ export const PluginSettings = ({
 
     <FlashMessage flash={flash} message={flashMessage} />
 
-    <form
-      method="post"
-      action={`/dashboard/plugins/${plugin.name}/config`}
-      class="settings-form"
-    >
+    <form method="post" action={`/dashboard/plugins/${plugin.name}/config`} class="settings-form">
       <EnabledToggle plugin={plugin} />
 
       {plugin.hasOAuth && (
-        <OAuthSection
-          plugin={plugin}
-          oauthStatus={oauthStatus}
-          baseUrl={baseUrl}
-        />
+        <OAuthSection plugin={plugin} oauthStatus={oauthStatus} baseUrl={baseUrl} />
       )}
 
       {plugin.fields
         .filter((f) => f.type !== "cron" && f.type !== "hidden" && f.type !== "textarea")
-        .map((field) => <ConfigField key={field.key} field={field} value={config[field.key]} />)}
+        .map((field) => (
+          <ConfigField key={field.key} field={field} value={config[field.key]} />
+        ))}
 
       <CronJobsSection plugin={plugin} />
 
       {plugin.fields
         .filter((f) => f.type === "textarea")
-        .map((field) => <TextareaField key={field.key} field={field} value={config[field.key]} />)}
+        .map((field) => (
+          <TextareaField key={field.key} field={field} value={config[field.key]} />
+        ))}
 
       <div class="full-width">
         <button type="submit">Save Configuration</button>
@@ -91,24 +85,21 @@ export const EnabledToggle = ({ plugin }: EnabledToggleProps) => {
           checked={plugin.enabled}
           {...(needsConfirm
             ? {
-              onclick: `event.preventDefault(); document.getElementById('${dialogId}').showModal()`,
-            }
+                onclick: `event.preventDefault(); document.getElementById('${dialogId}').showModal()`,
+              }
             : {
-              "hx-post": `/dashboard/plugins/${plugin.name}/toggle`,
-              "hx-target": "#enabled-toggle",
-              "hx-swap": "outerHTML",
-              "hx-vals": JSON.stringify({ enabled: String(!plugin.enabled) }),
-            })}
+                "hx-post": `/dashboard/plugins/${plugin.name}/toggle`,
+                "hx-target": "#enabled-toggle",
+                "hx-swap": "outerHTML",
+                "hx-vals": JSON.stringify({ enabled: String(!plugin.enabled) }),
+              })}
         />
       </div>
       {needsConfirm && (
         <dialog id={dialogId}>
           <p>Are you sure? Your bot will not respond to messages.</p>
           <div class="dialog-actions">
-            <button
-              type="button"
-              onclick={`document.getElementById('${dialogId}').close()`}
-            >
+            <button type="button" onclick={`document.getElementById('${dialogId}').close()`}>
               Cancel
             </button>
             <button
@@ -159,11 +150,7 @@ const OAuthSection = ({ plugin, oauthStatus, baseUrl }: OAuthSectionProps) => {
 
       {!oauthStatus.connected && (
         <div class="field-only">
-          <a
-            href={`${baseUrl}/oauth/${plugin.name}/authorize`}
-            class="button"
-            hx-boost="false"
-          >
+          <a href={`${baseUrl}/oauth/${plugin.name}/authorize`} class="button" hx-boost="false">
             Connect
           </a>
         </div>
@@ -184,30 +171,28 @@ const ConfigField = ({ field, value }: ConfigFieldProps) => (
       {field.required && " *"}
     </label>
     <div class="field">
-      {field.enumValues
-        ? (
-          <select name={field.key}>
-            {field.enumValues.map((opt) => (
-              <option value={opt} selected={value === opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        )
-        : field.type === "boolean"
-        ? <input type="checkbox" name={field.key} checked={!!value} />
-        : field.type === "secret"
-        ? <SecretField fieldKey={field.key} value={value as string} />
-        : field.type === "managed"
-        ? <input type="text" value={(value as string) ?? ""} disabled />
-        : (
-          <input
-            type={field.type === "number" ? "number" : "text"}
-            name={field.key}
-            value={(value as string) ?? ""}
-            placeholder={String(field.defaultValue ?? "")}
-          />
-        )}
+      {field.enumValues ? (
+        <select name={field.key}>
+          {field.enumValues.map((opt) => (
+            <option value={opt} selected={value === opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      ) : field.type === "boolean" ? (
+        <input type="checkbox" name={field.key} checked={!!value} />
+      ) : field.type === "secret" ? (
+        <SecretField fieldKey={field.key} value={value as string} />
+      ) : field.type === "managed" ? (
+        <input type="text" value={(value as string) ?? ""} disabled />
+      ) : (
+        <input
+          type={field.type === "number" ? "number" : "text"}
+          name={field.key}
+          value={(value as string) ?? ""}
+          placeholder={String(field.defaultValue ?? "")}
+        />
+      )}
     </div>
   </div>
 );
@@ -215,10 +200,7 @@ const ConfigField = ({ field, value }: ConfigFieldProps) => (
 const TextareaField = ({ field, value }: ConfigFieldProps) => (
   <fieldset class="textarea-fieldset full-width">
     <legend>{field.key}</legend>
-    <textarea
-      name={field.key}
-      rows={10}
-    >
+    <textarea name={field.key} rows={10}>
       {(value as string) ?? String(field.defaultValue ?? "")}
     </textarea>
     {field.description && <p class="field-description">{field.description}</p>}
@@ -279,12 +261,7 @@ const CronJobFieldset = ({ pluginName, job }: CronJobFieldsetProps) => (
     <legend>{job.name}</legend>
     <label>Schedule</label>
     <div class="field cron-job-field">
-      <input
-        type="text"
-        name={job.scheduleField}
-        value={job.schedule}
-        placeholder="0 * * * *"
-      />
+      <input type="text" name={job.scheduleField} value={job.schedule} placeholder="0 * * * *" />
       <CronJobRow pluginName={pluginName} jobName={job.name} />
     </div>
   </fieldset>
@@ -297,12 +274,7 @@ type CronJobRowProps = {
   message?: string;
 };
 
-export const CronJobRow = ({
-  pluginName,
-  jobName,
-  status,
-  message,
-}: CronJobRowProps) => {
+export const CronJobRow = ({ pluginName, jobName, status, message }: CronJobRowProps) => {
   const rowId = `cron-run-${pluginName}-${jobName}`;
 
   return (

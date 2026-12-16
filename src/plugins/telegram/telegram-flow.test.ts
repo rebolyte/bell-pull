@@ -83,10 +83,7 @@ describe("Telegram Message Flow", () => {
       });
 
       try {
-        await handleMessage(
-          h.createCtx({ text: "Feeling great today, 8 out of 10" }),
-          h.deps,
-        );
+        await handleMessage(h.createCtx({ text: "Feeling great today, 8 out of 10" }), h.deps);
 
         const rows = await h.container.db.selectFrom("metrics").selectAll().execute();
         expect(rows).toHaveLength(1);
@@ -111,10 +108,7 @@ describe("Telegram Message Flow", () => {
       });
 
       try {
-        await handleMessage(
-          h.createCtx({ text: "Great day today, mood 9/10" }),
-          h.deps,
-        );
+        await handleMessage(h.createCtx({ text: "Great day today, mood 9/10" }), h.deps);
 
         const memories = (await h.container.memory.getAllMemories())._unsafeUnwrap();
         expect(memories).toHaveLength(1);
@@ -139,10 +133,13 @@ describe("Telegram Message Flow", () => {
       });
 
       try {
-        await h.container.db.insertInto("memories").values([
-          { id: 1, text: "Original item", date: null },
-          { id: 2, text: "To be deleted", date: null },
-        ]).execute();
+        await h.container.db
+          .insertInto("memories")
+          .values([
+            { id: 1, text: "Original item", date: null },
+            { id: 2, text: "To be deleted", date: null },
+          ])
+          .execute();
 
         await handleMessage(h.createCtx({ text: "Update my memories" }), h.deps);
 
@@ -177,8 +174,8 @@ describe("Telegram Message Flow", () => {
 
         await handleMessage(h.createCtx({ text: "What did I say earlier?" }), h.deps);
 
-        const llmMessages = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs).messages ??
-          [];
+        const llmMessages =
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs).messages ?? [];
         expect(llmMessages).toHaveLength(3);
         expect(llmMessages[0].role).toBe("user");
         expect(llmMessages[0].content).toContain("What did I say earlier");
@@ -195,10 +192,13 @@ describe("Telegram Message Flow", () => {
       });
 
       try {
-        await h.container.db.insertInto("memories").values([
-          { text: "Meeting with Bob at 3pm", date: "2024-01-15" },
-          { text: "User prefers formal language", date: null },
-        ]).execute();
+        await h.container.db
+          .insertInto("memories")
+          .values([
+            { text: "Meeting with Bob at 3pm", date: "2024-01-15" },
+            { text: "User prefers formal language", date: null },
+          ])
+          .execute();
 
         await handleMessage(h.createCtx({ text: "What do I have scheduled?" }), h.deps);
 
@@ -316,8 +316,9 @@ describe("Telegram Message Flow", () => {
         expect(h.mockApi.sent[0].text).toContain("Good day");
         expect(h.mockApi.sent[0].text).toContain("Noelle");
 
-        const history = (await h.container.messages.getChatHistory({ chatId: "123" }))
-          ._unsafeUnwrap();
+        const history = (
+          await h.container.messages.getChatHistory({ chatId: "123" })
+        )._unsafeUnwrap();
         expect(history).toHaveLength(1);
         expect(history[0]).toMatchObject({ isBot: true });
       } finally {
@@ -386,8 +387,9 @@ describe("Telegram Message Flow", () => {
         expect(h.mockApi.sent[0].text).toContain("misunderstood");
 
         await new Promise((r) => setTimeout(r, 150));
-        const history = (await h.container.messages.getChatHistory({ chatId: "123" }))
-          ._unsafeUnwrap();
+        const history = (
+          await h.container.messages.getChatHistory({ chatId: "123" })
+        )._unsafeUnwrap();
         expect(history).toHaveLength(1);
         expect(history[0]).toMatchObject({ isBot: true });
         expect(history[0].message).toContain("misunderstood");
@@ -417,10 +419,10 @@ describe("Telegram Message Flow", () => {
       });
 
       try {
-        const memories = Array.from(
-          { length: 25 },
-          (_, i) => ({ text: `Memory ${i}`, date: null }),
-        );
+        const memories = Array.from({ length: 25 }, (_, i) => ({
+          text: `Memory ${i}`,
+          date: null,
+        }));
         await h.container.db.insertInto("memories").values(memories).execute();
 
         await handleMessage(h.createCtx({ text: "Hi" }), h.deps);

@@ -20,14 +20,18 @@ const healthDataSchema = z.object({
   activeEnergy: z.number().optional(),
   exerciseMinutes: z.number().optional(),
   standHours: z.number().optional(),
-  heartRate: z.object({
-    resting: z.number().optional(),
-    average: z.number().optional(),
-  }).optional(),
-  sleep: z.object({
-    hours: z.number().optional(),
-    quality: z.string().optional(),
-  }).optional(),
+  heartRate: z
+    .object({
+      resting: z.number().optional(),
+      average: z.number().optional(),
+    })
+    .optional(),
+  sleep: z
+    .object({
+      hours: z.number().optional(),
+      quality: z.string().optional(),
+    })
+    .optional(),
   weight: z.number().optional(),
   screenTime: z.number().optional(),
   custom: z.record(z.string(), z.unknown()).optional(),
@@ -110,11 +114,13 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
           return memory
             .updateMemories(
               {
-                memories: [{
-                  date,
-                  text: summary,
-                  original: JSON.stringify(data),
-                }],
+                memories: [
+                  {
+                    date,
+                    text: summary,
+                    original: JSON.stringify(data),
+                  },
+                ],
                 editMemories: [],
                 deleteMemories: [],
               },

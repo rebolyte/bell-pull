@@ -62,7 +62,9 @@ export type MockTelegramApiOptions = {
 };
 
 export type MockTelegramApi = {
-  sendMessage: Mock<(chatId: string, text: string, opts?: unknown) => Promise<{ message_id: number }>>;
+  sendMessage: Mock<
+    (chatId: string, text: string, opts?: unknown) => Promise<{ message_id: number }>
+  >;
   sent: Array<{ chatId: string; text: string }>;
 };
 

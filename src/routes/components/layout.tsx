@@ -33,11 +33,7 @@ type DashboardShellProps = {
   children?: any;
 };
 
-export const DashboardShell = ({
-  plugins,
-  currentPath,
-  children,
-}: DashboardShellProps) => (
+export const DashboardShell = ({ plugins, currentPath, children }: DashboardShellProps) => (
   <div class="dashboard-layout">
     <Sidebar plugins={plugins} currentPath={currentPath} />
     <main class="content-area">{children}</main>

@@ -7,9 +7,7 @@ import { openweatherPlugin } from "./index.ts";
 
 describe("OpenWeather Cron Job", () => {
   beforeAll(() => {
-    const defaultHandlers = [
-      forecastSuccess(),
-    ];
+    const defaultHandlers = [forecastSuccess()];
     mswMock.listen(defaultHandlers);
   });
   afterAll(() => mswMock.close());
@@ -25,9 +23,10 @@ describe("OpenWeather Cron Job", () => {
   };
 
   const runCronJob = (h: Awaited<ReturnType<typeof createTestHarness>>) => {
-    const cronJobs = typeof openweatherPlugin.cronJobs === "function"
-      ? openweatherPlugin.cronJobs({} as any)
-      : openweatherPlugin.cronJobs!;
+    const cronJobs =
+      typeof openweatherPlugin.cronJobs === "function"
+        ? openweatherPlugin.cronJobs({} as any)
+        : openweatherPlugin.cronJobs!;
     const cronJob = cronJobs[0];
     return cronJob.run(h.container, { name: "test", schedule: "" });
   };
@@ -40,10 +39,7 @@ describe("OpenWeather Cron Job", () => {
 
       expect(result.isOk()).toBe(true);
 
-      const memories = await h.container.db
-        .selectFrom("memories")
-        .selectAll()
-        .execute();
+      const memories = await h.container.db.selectFrom("memories").selectAll().execute();
 
       expect(memories).toHaveLength(1);
       expect(memories[0].text).toContain("San Francisco forecast:");

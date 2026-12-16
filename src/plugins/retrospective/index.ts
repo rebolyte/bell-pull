@@ -54,9 +54,10 @@ export const sendWeeklyRetrospective = (
       const { backstory } = resolvePrompts(telegramConfig);
       const trendsString = metrics.formatTrendsForPrompt(trendData);
       const weekMemories = [...categorized.today, ...categorized.lastWeek];
-      const memoriesLines = weekMemories.length > 0
-        ? weekMemories.map((m) => `- ${m.text}`).join("\n")
-        : "No notable memories this week.";
+      const memoriesLines =
+        weekMemories.length > 0
+          ? weekMemories.map((m) => `- ${m.text}`).join("\n")
+          : "No notable memories this week.";
       const retroPrompt = makeRetroPrompt(
         retroPromptTemplate,
         trendsString,
@@ -85,7 +86,7 @@ export const sendWeeklyRetrospective = (
             content,
             messagesDomain: messages,
             config,
-          })
+          }),
         );
     });
 };

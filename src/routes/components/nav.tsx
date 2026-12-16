@@ -51,11 +51,7 @@ type NavLinkProps = {
 
 const NavLink = ({ href, currentPath, disabled, children }: NavLinkProps) => {
   const isActive = currentPath === href;
-  const classes = [
-    "nav-item",
-    isActive && "nav-item-active",
-    disabled && "nav-item-disabled",
-  ]
+  const classes = ["nav-item", isActive && "nav-item-active", disabled && "nav-item-disabled"]
     .filter(Boolean)
     .join(" ");
 

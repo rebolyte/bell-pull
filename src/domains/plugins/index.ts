@@ -19,60 +19,65 @@ export type PluginConfig<T = unknown> = {
 const notConfigured = (pluginName: string, detail = "", cause?: unknown) =>
   appError("plugin", `[${pluginName}] Plugin not configured${detail}`, cause);
 
-const validateConfig = <T>(pluginName: string, schema?: z.ZodType<T>) =>
-(
-  pc: PluginConfig<Record<string, unknown>>,
-): Result<PluginConfig<T>, AppError> => {
-  if (!schema) return ok(pc as PluginConfig<T>);
+const validateConfig =
+  <T>(pluginName: string, schema?: z.ZodType<T>) =>
+  (pc: PluginConfig<Record<string, unknown>>): Result<PluginConfig<T>, AppError> => {
+    if (!schema) return ok(pc as PluginConfig<T>);
 
-  const parsed = schema.safeParse(pc.config);
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return err(
-      notConfigured(pluginName, `: ${issue?.path.join(".")} ${issue?.message}`, parsed.error),
+    const parsed = schema.safeParse(pc.config);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return err(
+        notConfigured(pluginName, `: ${issue?.path.join(".")} ${issue?.message}`, parsed.error),
+      );
+    }
+    return ok({ ...pc, config: { ...pc.config, ...parsed.data } as T });
+  };
+
+const getConfig =
+  ({ db }: PluginsDeps) =>
+  <T = unknown>(
+    pluginName: string,
+    schema?: z.ZodType<T>,
+  ): ResultAsync<PluginConfig<T> | null, AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("pluginConfigs")
+        .selectAll()
+        .where("pluginName", "=", pluginName)
+        .executeTakeFirst(),
+      dbError("Failed to fetch plugin config"),
+    ).andThen((row) => {
+      if (!row) return ok(null);
+      return parsePluginConfigRow(row)
+        .map((parsed) => ({
+          id: parsed.id,
+          pluginName: parsed.pluginName,
+          config: JSON.parse(parsed.config) as Record<string, unknown>,
+          enabled: parsed.enabled,
+          createdAt: parsed.createdAt,
+          lastModified: parsed.lastModified,
+        }))
+        .andThen(validateConfig(pluginName, schema));
+    });
+
+const requireConfig =
+  (deps: PluginsDeps) =>
+  <T = unknown>(
+    pluginName: string,
+    schema?: z.ZodType<T>,
+  ): ResultAsync<PluginConfig<T>, AppError> =>
+    getConfig(deps)(pluginName, schema).andThen((pc) =>
+      pc ? ok(pc) : err(notConfigured(pluginName)),
     );
-  }
-  return ok({ ...pc, config: { ...pc.config, ...parsed.data } as T });
-};
-
-const getConfig = ({ db }: PluginsDeps) =>
-<T = unknown>(
-  pluginName: string,
-  schema?: z.ZodType<T>,
-): ResultAsync<PluginConfig<T> | null, AppError> =>
-  ResultAsync.fromPromise(
-    db.selectFrom("pluginConfigs")
-      .selectAll()
-      .where("pluginName", "=", pluginName)
-      .executeTakeFirst(),
-    dbError("Failed to fetch plugin config"),
-  ).andThen((row) => {
-    if (!row) return ok(null);
-    return parsePluginConfigRow(row)
-      .map((parsed) => ({
-        id: parsed.id,
-        pluginName: parsed.pluginName,
-        config: JSON.parse(parsed.config) as Record<string, unknown>,
-        enabled: parsed.enabled,
-        createdAt: parsed.createdAt,
-        lastModified: parsed.lastModified,
-      }))
-      .andThen(validateConfig(pluginName, schema));
-  });
-
-const requireConfig = (deps: PluginsDeps) =>
-<T = unknown>(
-  pluginName: string,
-  schema?: z.ZodType<T>,
-): ResultAsync<PluginConfig<T>, AppError> =>
-  getConfig(deps)(pluginName, schema).andThen((pc) => pc ? ok(pc) : err(notConfigured(pluginName)));
 
 const setConfig =
   ({ db, log }: PluginsDeps) =>
   <T>(pluginName: string, config: T, enabled?: boolean): ResultAsync<void, AppError> => {
     const configJson = JSON.stringify(config);
     return ResultAsync.fromPromise(
-      db.insertInto("pluginConfigs")
+      db
+        .insertInto("pluginConfigs")
         .values({
           pluginName,
           config: configJson,
@@ -82,7 +87,7 @@ const setConfig =
           oc.column("pluginName").doUpdateSet({
             config: configJson,
             ...(enabled !== undefined ? { enabled: enabled ? 1 : 0 } : {}),
-          })
+          }),
         )
         .execute(),
       dbError("Failed to save plugin config"),
@@ -95,7 +100,8 @@ const setEnabled =
   ({ db, log }: PluginsDeps) =>
   (pluginName: string, enabled: boolean): ResultAsync<void, AppError> =>
     ResultAsync.fromPromise(
-      db.insertInto("pluginConfigs")
+      db
+        .insertInto("pluginConfigs")
         .values({
           pluginName,
           config: "{}",
@@ -104,7 +110,7 @@ const setEnabled =
         .onConflict((oc) =>
           oc.column("pluginName").doUpdateSet({
             enabled: enabled ? 1 : 0,
-          })
+          }),
         )
         .execute(),
       dbError("Failed to update plugin enabled state"),
@@ -112,18 +118,19 @@ const setEnabled =
       log.info`Set plugin ${pluginName} enabled=${enabled}`;
     });
 
-const listConfigs = ({ db }: PluginsDeps) => (): ResultAsync<PluginConfigRow[], AppError> =>
-  ResultAsync.fromPromise(
-    db.selectFrom("pluginConfigs").selectAll().execute(),
-    dbError("Failed to list plugin configs"),
-  ).andThen((rows) => Result.combine(rows.map(parsePluginConfigRow)));
+const listConfigs =
+  ({ db }: PluginsDeps) =>
+  (): ResultAsync<PluginConfigRow[], AppError> =>
+    ResultAsync.fromPromise(
+      db.selectFrom("pluginConfigs").selectAll().execute(),
+      dbError("Failed to list plugin configs"),
+    ).andThen((rows) => Result.combine(rows.map(parsePluginConfigRow)));
 
 const deleteConfig =
-  ({ db, log }: PluginsDeps) => (pluginName: string): ResultAsync<void, AppError> =>
+  ({ db, log }: PluginsDeps) =>
+  (pluginName: string): ResultAsync<void, AppError> =>
     ResultAsync.fromPromise(
-      db.deleteFrom("pluginConfigs")
-        .where("pluginName", "=", pluginName)
-        .execute(),
+      db.deleteFrom("pluginConfigs").where("pluginName", "=", pluginName).execute(),
       dbError("Failed to delete plugin config"),
     ).map(() => {
       log.info`Deleted config for plugin ${pluginName}`;

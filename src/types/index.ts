@@ -44,32 +44,18 @@ export type CronJobRunContext = { name: string; schedule: string };
 export type CronJob<D = Container> = {
   name: string;
   schedule: string; // e.g., "0 9 * * *"
-  run: (
-    deps: D,
-    job: CronJobRunContext,
-  ) => ResultAsync<Record<string, unknown> | null, AppError>;
+  run: (deps: D, job: CronJobRunContext) => ResultAsync<Record<string, unknown> | null, AppError>;
 };
 
 // Arctic OAuth client interface (subset we use, they don't have generic interface)
 export type OAuthClient = {
-  createAuthorizationURL: (
-    state: string,
-    codeVerifier: string,
-    scopes: string[],
-  ) => URL;
-  validateAuthorizationCode: (
-    code: string,
-    codeVerifier: string,
-  ) => Promise<OAuth2Tokens>;
+  createAuthorizationURL: (state: string, codeVerifier: string, scopes: string[]) => URL;
+  validateAuthorizationCode: (code: string, codeVerifier: string) => Promise<OAuth2Tokens>;
   refreshAccessToken: (refreshToken: string) => Promise<OAuth2Tokens>;
 };
 
 export type OAuthSetup = {
-  createClient: (
-    clientId: string,
-    clientSecret: string,
-    redirectUri: string,
-  ) => OAuthClient;
+  createClient: (clientId: string, clientSecret: string, redirectUri: string) => OAuthClient;
   scopes: string[];
   createAuthorizationURL?: (
     provider: OAuthClient,

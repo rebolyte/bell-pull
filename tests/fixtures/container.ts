@@ -35,10 +35,8 @@ export type TestHarness = {
   cleanup: () => Promise<void>;
 };
 
-export const createTestHarness = async (
-  opts: TestContainerOptions = {},
-): Promise<TestHarness> => {
-  const db = opts.db ?? await createTestDb();
+export const createTestHarness = async (opts: TestContainerOptions = {}): Promise<TestHarness> => {
+  const db = opts.db ?? (await createTestDb());
   const config = { ...testConfig, ...opts.config };
   const mockAnthropic = createMockAnthropic(opts.anthropic);
   const mockApi = createMockTelegramApi(opts.telegram);

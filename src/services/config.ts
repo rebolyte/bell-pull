@@ -1,14 +1,7 @@
 import { z } from "zod";
 import type { LogLevel } from "./logger.ts";
 
-const logLevels: readonly LogLevel[] = [
-  "trace",
-  "debug",
-  "info",
-  "warning",
-  "error",
-  "fatal",
-];
+const logLevels: readonly LogLevel[] = ["trace", "debug", "info", "warning", "error", "fatal"];
 
 const ConfigSchema = z.object({
   PUBLIC_PORT: z.coerce.number().default(8000),

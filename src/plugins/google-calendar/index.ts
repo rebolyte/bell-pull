@@ -77,20 +77,19 @@ const fetchCalendarEvents = (
     maxResults: "50",
   });
 
-  const url = `https://www.googleapis.com/calendar/v3/calendars/${
-    encodeURIComponent(calendarId)
-  }/events?${params}`;
+  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+    calendarId,
+  )}/events?${params}`;
 
   return ResultAsync.fromPromise(
-    fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
-      .then(async (response) => {
-        if (!response.ok) {
-          const text = await response.text();
-          log.error`Google Calendar API error: ${response.status} ${text}`;
-          throw new Error(`Calendar API error: ${response.status}`);
-        }
-        return response.json() as Promise<EventsResponse>;
-      }),
+    fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } }).then(async (response) => {
+      if (!response.ok) {
+        const text = await response.text();
+        log.error`Google Calendar API error: ${response.status} ${text}`;
+        throw new Error(`Calendar API error: ${response.status}`);
+      }
+      return response.json() as Promise<EventsResponse>;
+    }),
     pluginError("Calendar API error"),
   ).map((data) =>
     (data.items ?? []).map((event) => ({
@@ -99,7 +98,7 @@ const fetchCalendarEvents = (
       start: event.start?.dateTime ?? event.start?.date ?? "",
       end: event.end?.dateTime ?? event.end?.date ?? "",
       _raw: event as Record<string, unknown>,
-    }))
+    })),
   );
 };
 
@@ -120,15 +119,12 @@ export const googleCalendarPlugin: Plugin<GoogleCalendarConfig, PluginDeps> = {
       run: (container, job) => {
         const { log, memory, plugins } = container;
 
-        return plugins.requireConfig(googleCalendarPlugin.name, configSchema).andThen(
-          (pluginConfig) => {
+        return plugins
+          .requireConfig(googleCalendarPlugin.name, configSchema)
+          .andThen((pluginConfig) => {
             return getValidToken(container, pluginConfig)
               .andThen((accessToken) =>
-                fetchCalendarEvents(
-                  accessToken,
-                  pluginConfig.config.calendarId,
-                  log,
-                )
+                fetchCalendarEvents(accessToken, pluginConfig.config.calendarId, log),
               )
               .andTee((events) => {
                 log.info`[${job.name}] Fetched ${events.length} calendar events`;
@@ -144,12 +140,14 @@ export const googleCalendarPlugin: Plugin<GoogleCalendarConfig, PluginDeps> = {
                       : "all day";
                     return memory.updateMemories(
                       {
-                        memories: [{
-                          date: start.toFormat("yyyy-MM-dd"),
-                          text: `Calendar: ${event.summary} (${timeStr})`,
-                          externalId: event.id || null,
-                          original: JSON.stringify(event._raw),
-                        }],
+                        memories: [
+                          {
+                            date: start.toFormat("yyyy-MM-dd"),
+                            text: `Calendar: ${event.summary} (${timeStr})`,
+                            externalId: event.id || null,
+                            original: JSON.stringify(event._raw),
+                          },
+                        ],
                         editMemories: [],
                         deleteMemories: [],
                       },
@@ -167,10 +165,9 @@ export const googleCalendarPlugin: Plugin<GoogleCalendarConfig, PluginDeps> = {
                       },
                     });
                   })
-                  .map(() => ({ synced: events.length }))
+                  .map(() => ({ synced: events.length })),
               );
-          },
-        );
+          });
       },
     },
   ],

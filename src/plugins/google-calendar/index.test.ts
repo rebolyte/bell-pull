@@ -12,9 +12,7 @@ import { googleCalendarPlugin } from "./index.ts";
 
 describe("Google Calendar Cron Job", () => {
   beforeAll(() => {
-    const defaultHandlers = [
-      calendarSuccess(),
-    ];
+    const defaultHandlers = [calendarSuccess()];
     mswMock.listen(defaultHandlers);
   });
   afterAll(() => mswMock.close());
@@ -33,9 +31,10 @@ describe("Google Calendar Cron Job", () => {
   };
 
   const runCronJob = (h: Awaited<ReturnType<typeof createTestHarness>>) => {
-    const cronJobs = typeof googleCalendarPlugin.cronJobs === "function"
-      ? googleCalendarPlugin.cronJobs({ calendarId: "primary" } as any)
-      : googleCalendarPlugin.cronJobs!;
+    const cronJobs =
+      typeof googleCalendarPlugin.cronJobs === "function"
+        ? googleCalendarPlugin.cronJobs({ calendarId: "primary" } as any)
+        : googleCalendarPlugin.cronJobs!;
     const cronJob = cronJobs[0];
     return cronJob.run(h.container, { name: "test", schedule: "" });
   };
@@ -48,10 +47,7 @@ describe("Google Calendar Cron Job", () => {
 
       expect(result.isOk()).toBe(true);
 
-      const memories = await h.container.db
-        .selectFrom("memories")
-        .selectAll()
-        .execute();
+      const memories = await h.container.db.selectFrom("memories").selectAll().execute();
 
       expect(memories).toHaveLength(1);
       expect(memories[0].text).toContain("Calendar: Test Event");
@@ -61,10 +57,12 @@ describe("Google Calendar Cron Job", () => {
   });
 
   it("handles multiple events", async () => {
-    withHandlers(calendarWithEvents(
-      { summary: "Event 1", start: { dateTime: new Date(Date.now() + 86400000).toISOString() } },
-      { summary: "Event 2", start: { dateTime: new Date(Date.now() + 172800000).toISOString() } },
-    ));
+    withHandlers(
+      calendarWithEvents(
+        { summary: "Event 1", start: { dateTime: new Date(Date.now() + 86400000).toISOString() } },
+        { summary: "Event 2", start: { dateTime: new Date(Date.now() + 172800000).toISOString() } },
+      ),
+    );
     const h = await createTestHarness();
     try {
       await setupPlugin(h);
@@ -119,13 +117,13 @@ describe("Google Calendar Cron Job", () => {
 
   it("converts event times from source timezone to configured timezone", async () => {
     // Event at 9:00 PM Eastern (UTC-5) = 6:00 PM Pacific (test harness TIMEZONE)
-    withHandlers(calendarWithEvents(
-      {
+    withHandlers(
+      calendarWithEvents({
         summary: "East Coast Call",
         start: { dateTime: "2026-02-19T21:00:00-05:00" },
         end: { dateTime: "2026-02-19T22:00:00-05:00" },
-      },
-    ));
+      }),
+    );
     const h = await createTestHarness();
     try {
       await setupPlugin(h);

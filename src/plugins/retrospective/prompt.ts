@@ -1,7 +1,6 @@
 import { interpolate } from "../../utils/string.ts";
 
-export const DEFAULT_RETRO_PROMPT =
-  `Today's date is {{today}}. You are providing a weekly retrospective for {{weekRange}}. Review the past week's health metrics and notable events, and provide a concise summary.
+export const DEFAULT_RETRO_PROMPT = `Today's date is {{today}}. You are providing a weekly retrospective for {{weekRange}}. Review the past week's health metrics and notable events, and provide a concise summary.
 
 {{trends}}
 

@@ -17,7 +17,7 @@ export type RunResult = {
 };
 
 export const run = async (opts: RunOptions = {}): Promise<RunResult> => {
-  const container = opts.container ?? await makeContainer();
+  const container = opts.container ?? (await makeContainer());
   const apps = await makeServers(container, opts);
 
   const { log, config } = container;

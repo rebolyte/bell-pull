@@ -5,10 +5,10 @@ import { hasColumn } from "./helper.ts";
 
 export async function up(db: Kysely<any>): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    if (!await hasColumn(trx, "memories", "external_id")) {
+    if (!(await hasColumn(trx, "memories", "external_id"))) {
       await trx.schema.alterTable("memories").addColumn("external_id", "text").execute();
     }
-    if (!await hasColumn(trx, "memories", "original")) {
+    if (!(await hasColumn(trx, "memories", "original"))) {
       await trx.schema.alterTable("memories").addColumn("original", "text").execute();
     }
 

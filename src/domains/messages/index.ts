@@ -13,26 +13,25 @@ import type { LLMMessageParam } from "../../services/llm.ts";
 
 type MessagesDeps = Deps<"config" | "db" | "log">;
 
-const storeChatMessage = ({ db, log }: MessagesDeps) =>
-(
-  input: CreateMessageInput,
-) => {
-  log.info("Storing chat message...");
+const storeChatMessage =
+  ({ db, log }: MessagesDeps) =>
+  (input: CreateMessageInput) => {
+    log.info("Storing chat message...");
 
-  return parseMessageInput(input)
-    .asyncAndThen((parsed) =>
+    return parseMessageInput(input).asyncAndThen((parsed) =>
       ResultAsync.fromPromise(
-        db.insertInto("messages").values(toInsert(parsed)).returningAll()
-          .executeTakeFirstOrThrow(),
+        db.insertInto("messages").values(toInsert(parsed)).returningAll().executeTakeFirstOrThrow(),
         dbError("Failed to store message"),
-      ).andThen(parseMessage)
+      ).andThen(parseMessage),
     );
-};
+  };
 
 const getChatHistory =
-  ({ db }: MessagesDeps) => ({ chatId, limit = 50 }: { chatId: string; limit?: number }) =>
+  ({ db }: MessagesDeps) =>
+  ({ chatId, limit = 50 }: { chatId: string; limit?: number }) =>
     ResultAsync.fromPromise(
-      db.selectFrom("messages")
+      db
+        .selectFrom("messages")
         .selectAll()
         .where("chatId", "=", chatId)
         .orderBy("createdAt", "desc")
@@ -48,7 +47,7 @@ const mapToLLM = (
   const mapped = history.map((msg) =>
     msg.isBot
       ? { role: "assistant" as const, content: msg.message }
-      : { role: "user" as const, content: `${msg.senderName} says: ${msg.message}` }
+      : { role: "user" as const, content: `${msg.senderName} says: ${msg.message}` },
   );
   // ensure final message isn't used to constrain/prefill model response
   if (ensureUser && mapped.at(-1)?.role === "assistant") {

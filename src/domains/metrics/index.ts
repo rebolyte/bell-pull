@@ -20,7 +20,8 @@ import { sql } from "kysely";
 type MetricsDeps = Deps<"db" | "log">;
 
 const record =
-  ({ db, log }: MetricsDeps) => (entries: MetricEntry[]): ResultAsync<void, AppError> =>
+  ({ db, log }: MetricsDeps) =>
+  (entries: MetricEntry[]): ResultAsync<void, AppError> =>
     ResultAsync.fromPromise(
       (async () => {
         if (R.isEmpty(entries)) return;
@@ -41,7 +42,7 @@ const record =
                 value: e.value,
                 unit: e.unit ?? null,
                 description: e.description ?? null,
-              })
+              }),
             )
             .execute();
         }
@@ -50,28 +51,33 @@ const record =
       dbError("Failed to record metrics"),
     );
 
-const query = ({ db }: MetricsDeps) =>
-(
-  { metric, from, to, source }: {
+const query =
+  ({ db }: MetricsDeps) =>
+  ({
+    metric,
+    from,
+    to,
+    source,
+  }: {
     metric?: string;
     from: string;
     to: string;
     source?: string;
-  },
-): ResultAsync<Metric[], AppError> => {
-  let q = db
-    .selectFrom("metrics")
-    .selectAll()
-    .where("date", ">=", from)
-    .where("date", "<=", to)
-    .orderBy("date", "asc");
+  }): ResultAsync<Metric[], AppError> => {
+    let q = db
+      .selectFrom("metrics")
+      .selectAll()
+      .where("date", ">=", from)
+      .where("date", "<=", to)
+      .orderBy("date", "asc");
 
-  if (metric) q = q.where("metric", "=", metric);
-  if (source) q = q.where("source", "=", source);
+    if (metric) q = q.where("metric", "=", metric);
+    if (source) q = q.where("source", "=", source);
 
-  return ResultAsync.fromPromise(q.execute(), dbError("Failed to query metrics"))
-    .andThen((rows) => Result.combine(rows.map(parseMetric)));
-};
+    return ResultAsync.fromPromise(q.execute(), dbError("Failed to query metrics")).andThen(
+      (rows) => Result.combine(rows.map(parseMetric)),
+    );
+  };
 
 const computeStats = (rows: { value: number }[]): { avg: number; total: number; count: number } => {
   if (rows.length === 0) return { avg: 0, total: 0, count: 0 };
@@ -79,49 +85,58 @@ const computeStats = (rows: { value: number }[]): { avg: number; total: number; 
   return { avg: total / rows.length, total, count: rows.length };
 };
 
-const trends = ({ db }: MetricsDeps) =>
-(
-  { from, to, priorFrom, priorTo }: {
+const trends =
+  ({ db }: MetricsDeps) =>
+  ({
+    from,
+    to,
+    priorFrom,
+    priorTo,
+  }: {
     from: string;
     to: string;
     priorFrom: string;
     priorTo: string;
-  },
-): ResultAsync<TrendSummary[], AppError> =>
-  ResultAsync.fromPromise(
-    Promise.all([
-      db.selectFrom("metrics").selectAll().where("date", ">=", from).where("date", "<=", to)
-        .execute(),
-      db.selectFrom("metrics").selectAll().where("date", ">=", priorFrom).where(
-        "date",
-        "<=",
-        priorTo,
-      ).execute(),
-    ]),
-    dbError("Failed to fetch metrics for trends"),
-  ).map(([currentRows, priorRows]) => {
-    const currentByMetric = R.groupBy(currentRows, (r) => r.metric);
-    const priorByMetric = R.groupBy(priorRows, (r) => r.metric);
-    const allMetrics = [
-      ...new Set([...Object.keys(currentByMetric), ...Object.keys(priorByMetric)]),
-    ];
+  }): ResultAsync<TrendSummary[], AppError> =>
+    ResultAsync.fromPromise(
+      Promise.all([
+        db
+          .selectFrom("metrics")
+          .selectAll()
+          .where("date", ">=", from)
+          .where("date", "<=", to)
+          .execute(),
+        db
+          .selectFrom("metrics")
+          .selectAll()
+          .where("date", ">=", priorFrom)
+          .where("date", "<=", priorTo)
+          .execute(),
+      ]),
+      dbError("Failed to fetch metrics for trends"),
+    ).map(([currentRows, priorRows]) => {
+      const currentByMetric = R.groupBy(currentRows, (r) => r.metric);
+      const priorByMetric = R.groupBy(priorRows, (r) => r.metric);
+      const allMetrics = [
+        ...new Set([...Object.keys(currentByMetric), ...Object.keys(priorByMetric)]),
+      ];
 
-    return allMetrics.map((metric) => {
-      const current = computeStats(currentByMetric[metric] ?? []);
-      const prior = computeStats(priorByMetric[metric] ?? []);
-      const deltaPercent = prior.avg !== 0 ? ((current.avg - prior.avg) / prior.avg) * 100 : null;
+      return allMetrics.map((metric) => {
+        const current = computeStats(currentByMetric[metric] ?? []);
+        const prior = computeStats(priorByMetric[metric] ?? []);
+        const deltaPercent = prior.avg !== 0 ? ((current.avg - prior.avg) / prior.avg) * 100 : null;
 
-      return {
-        metric,
-        unit: (currentByMetric[metric] ?? priorByMetric[metric])?.[0]?.unit ?? null,
-        current,
-        prior,
-        deltaPercent,
-      };
+        return {
+          metric,
+          unit: (currentByMetric[metric] ?? priorByMetric[metric])?.[0]?.unit ?? null,
+          current,
+          prior,
+          deltaPercent,
+        };
+      });
     });
-  });
 
-const roundSmart = (n: number): string => Number.isInteger(n) ? n.toLocaleString() : n.toFixed(1);
+const roundSmart = (n: number): string => (Number.isInteger(n) ? n.toLocaleString() : n.toFixed(1));
 
 const formatDelta = (pct: number): string => `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
 
@@ -144,12 +159,14 @@ const formatTrendsForPrompt = (trendSummaries: TrendSummary[]): string => {
 };
 
 const deleteMetrics =
-  ({ db, log }: MetricsDeps) => (entries: LLMDeleteMetric[]): ResultAsync<void, AppError> =>
+  ({ db, log }: MetricsDeps) =>
+  (entries: LLMDeleteMetric[]): ResultAsync<void, AppError> =>
     ResultAsync.fromPromise(
       (async () => {
         if (R.isEmpty(entries)) return;
         for (const e of entries) {
-          await db.deleteFrom("metrics")
+          await db
+            .deleteFrom("metrics")
             .where("metric", "=", e.metric)
             .where("date", "=", e.date)
             .execute();
@@ -169,28 +186,27 @@ export type MetricMessageAnalysis = {
   toDelete: LLMDeleteMetric[];
 };
 
-const extractMetrics = ({ log }: MetricsDeps) =>
-(
-  messageText: string,
-): Result<MetricMessageAnalysis, never> => {
-  const recordJSON = extractTag("recordMetrics")(messageText ?? "");
-  const deleteJSON = extractTag("deleteMetrics")(messageText ?? "");
+const extractMetrics =
+  ({ log }: MetricsDeps) =>
+  (messageText: string): Result<MetricMessageAnalysis, never> => {
+    const recordJSON = extractTag("recordMetrics")(messageText ?? "");
+    const deleteJSON = extractTag("deleteMetrics")(messageText ?? "");
 
-  const toRecord = recordJSON ? RecordMetricsSchema.safeParse(recordJSON) : null;
-  const toDelete = deleteJSON ? DeleteMetricsSchema.safeParse(deleteJSON) : null;
+    const toRecord = recordJSON ? RecordMetricsSchema.safeParse(recordJSON) : null;
+    const toDelete = deleteJSON ? DeleteMetricsSchema.safeParse(deleteJSON) : null;
 
-  if (toRecord && !toRecord.success) {
-    log.warn`Failed to parse recordMetrics: ${toRecord.error.message}`;
-  }
-  if (toDelete && !toDelete.success) {
-    log.warn`Failed to parse deleteMetrics: ${toDelete.error.message}`;
-  }
+    if (toRecord && !toRecord.success) {
+      log.warn`Failed to parse recordMetrics: ${toRecord.error.message}`;
+    }
+    if (toDelete && !toDelete.success) {
+      log.warn`Failed to parse deleteMetrics: ${toDelete.error.message}`;
+    }
 
-  return ok({
-    toRecord: toRecord?.success ? toRecord.data : [],
-    toDelete: toDelete?.success ? toDelete.data : [],
-  });
-};
+    return ok({
+      toRecord: toRecord?.success ? toRecord.data : [],
+      toDelete: toDelete?.success ? toDelete.data : [],
+    });
+  };
 
 export type MetricSummary = { metric: string; count: number };
 
@@ -200,11 +216,11 @@ const topMetrics =
     MetricSummary[],
     AppError
   > => {
-    let q = db.selectFrom("metrics")
-      .select(["metric", sql<number>`count(*)`.as("count")]);
+    let q = db.selectFrom("metrics").select(["metric", sql<number>`count(*)`.as("count")]);
     if (source) q = q.where("source", "=", source);
     return ResultAsync.fromPromise(
-      q.groupBy("metric")
+      q
+        .groupBy("metric")
         .orderBy(sql`count(*)`, "desc")
         .limit(limit)
         .execute() as Promise<MetricSummary[]>,
