@@ -31,7 +31,7 @@ if [[ "$CURRENT_BRANCH" != "main" ]]; then
 fi
 
 # Calculate calver: YYYY.MM.patch
-CURRENT_VERSION=$(deno eval "console.log(JSON.parse(Deno.readTextFileSync('$PROJECT_ROOT/deno.json')).version)")
+CURRENT_VERSION=$(bun -e "console.log(require('$PROJECT_ROOT/package.json').version)")
 YEAR_MONTH="$(date +%Y).$(date +%m)"
 
 if [[ "$CURRENT_VERSION" == "$YEAR_MONTH."* ]]; then
@@ -43,16 +43,16 @@ fi
 
 echo "Version: $CURRENT_VERSION -> $VERSION"
 
-# Update deno.json
-deno eval "
-const path = '$PROJECT_ROOT/deno.json';
-const pkg = JSON.parse(Deno.readTextFileSync(path));
+# Update package.json
+bun -e "
+const path = '$PROJECT_ROOT/package.json';
+const pkg = await Bun.file(path).json();
 pkg.version = '$VERSION';
-Deno.writeTextFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
+await Bun.write(path, JSON.stringify(pkg, null, 2) + '\n');
 "
 
 # Commit version bump locally
-git -C "$PROJECT_ROOT" add deno.json
+git -C "$PROJECT_ROOT" add package.json
 git -C "$PROJECT_ROOT" commit -m "chore: bump version to $VERSION"
 
 # Create git tag locally
@@ -63,8 +63,8 @@ cleanup_on_failure() {
     echo "Build failed, rolling back local commit and tag..."
     git -C "$PROJECT_ROOT" tag -d "$TAG" 2>/dev/null || true
     git -C "$PROJECT_ROOT" reset --soft HEAD~1
-    git -C "$PROJECT_ROOT" restore --staged deno.json
-    git -C "$PROJECT_ROOT" restore deno.json
+    git -C "$PROJECT_ROOT" restore --staged package.json
+    git -C "$PROJECT_ROOT" restore package.json
 }
 trap cleanup_on_failure ERR
 

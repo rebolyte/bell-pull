@@ -21,21 +21,22 @@
 # mise.path = "./node_modules/.bin" # add a directory to PATH
 
 [tasks]
-dev = "deno run --allow-net --allow-read --allow-write --allow-import --allow-env --env-file --watch src/main.ts"
-start = "deno run --allow-net --allow-read --allow-write --allow-import --allow-env --env-file src/main.ts"
+dev = "bun --watch src/main.ts"
+start = "bun src/main.ts"
 tunnel_quick = "cloudflared tunnel --url localhost:8000"
 tunnel = "cloudflared tunnel run --url localhost:8000"
-test = "deno test --allow-net --allow-read --allow-env --unstable-broadcast-channel"
-test_watch = "deno test --allow-net --allow-read --allow-env --unstable-broadcast-channel --watch"
-fmt = "deno fmt"
-lint = "deno lint"
-migrate = "deno run --allow-net --allow-read --allow-write --allow-env --env-file migrate.ts"
+test = "bun test"
+test_watch = "bun test --watch"
+"ts:check" = "bunx tsc --noEmit"
+fmt = "bunx oxfmt ."
+lint = "bunx oxlint ."
+migrate = "bun migrate.ts"
 docker_build = "docker build -t bell-pull:local ."
 docker_run = "docker run --rm -p 8000:8000 -p 8001:8001 -v $(pwd)/data:/app/data --env-file .env -e DATABASE_PATH=/app/data/bell-pull.db -e APP_ENV=prod bell-pull:local"
 deploy = "bash ./scripts/deploy.sh"
 
 [tools]
-deno = '2.5.6'
+bun = '1.4.5'
 # terraform = '1.0.0'       # specify a single version
 # erlang = '26'             # specify a major version only
 # node = 'ref:master'       # build from a git ref
