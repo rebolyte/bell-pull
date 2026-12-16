@@ -120,64 +120,57 @@ export const googleCalendarPlugin: Plugin<GoogleCalendarConfig, PluginDeps> = {
       run: (container, job) => {
         const { log, memory, plugins } = container;
 
-        const configRes = plugins.getConfig<GoogleCalendarConfig>(
-          googleCalendarPlugin.name,
-        ).andThen((pluginConfig) => {
-          if (pluginConfig === null) {
-            return errAsync(appError("plugin", `[${job.name}] Plugin not configured`));
-          }
-          return okAsync(pluginConfig);
-        });
-
-        return configRes.andThen((pluginConfig) => {
-          return getValidToken(container, pluginConfig)
-            .andThen((accessToken) =>
-              fetchCalendarEvents(
-                accessToken,
-                config?.calendarId ?? "primary",
-                log,
+        return plugins.requireConfig(googleCalendarPlugin.name, configSchema).andThen(
+          (pluginConfig) => {
+            return getValidToken(container, pluginConfig)
+              .andThen((accessToken) =>
+                fetchCalendarEvents(
+                  accessToken,
+                  pluginConfig.config.calendarId,
+                  log,
+                )
               )
-            )
-            .andTee((events) => {
-              log.info`[${job.name}] Fetched ${events.length} calendar events`;
-            })
-            .andThen((events) =>
-              ResultAsync.combine(
-                events.map((event) => {
-                  const tz = container.config.TIMEZONE;
-                  const start = DateTime.fromISO(event.start, { setZone: true }).setZone(tz);
-                  const end = DateTime.fromISO(event.end, { setZone: true }).setZone(tz);
-                  const timeStr = event.start.includes("T")
-                    ? `${start.toFormat("h:mm a")} - ${end.toFormat("h:mm a")}`
-                    : "all day";
-                  return memory.updateMemories(
-                    {
-                      memories: [{
-                        date: start.toFormat("yyyy-MM-dd"),
-                        text: `Calendar: ${event.summary} (${timeStr})`,
-                        externalId: event.id || null,
-                        original: JSON.stringify(event._raw),
-                      }],
-                      editMemories: [],
-                      deleteMemories: [],
-                    },
-                    pluginConfig,
-                  );
-                }),
-              )
-                .andThen(() => {
-                  const currentIds = events.map((e) => e.id).filter(Boolean);
-                  const now = DateTime.now();
-                  return memory.removeStaleMemories(NAME, currentIds, {
-                    dateRange: {
-                      start: now.toFormat("yyyy-MM-dd"),
-                      end: now.plus({ weeks: 1 }).toFormat("yyyy-MM-dd"),
-                    },
-                  });
-                })
-                .map(() => ({ synced: events.length }))
-            );
-        });
+              .andTee((events) => {
+                log.info`[${job.name}] Fetched ${events.length} calendar events`;
+              })
+              .andThen((events) =>
+                ResultAsync.combine(
+                  events.map((event) => {
+                    const tz = container.config.TIMEZONE;
+                    const start = DateTime.fromISO(event.start, { setZone: true }).setZone(tz);
+                    const end = DateTime.fromISO(event.end, { setZone: true }).setZone(tz);
+                    const timeStr = event.start.includes("T")
+                      ? `${start.toFormat("h:mm a")} - ${end.toFormat("h:mm a")}`
+                      : "all day";
+                    return memory.updateMemories(
+                      {
+                        memories: [{
+                          date: start.toFormat("yyyy-MM-dd"),
+                          text: `Calendar: ${event.summary} (${timeStr})`,
+                          externalId: event.id || null,
+                          original: JSON.stringify(event._raw),
+                        }],
+                        editMemories: [],
+                        deleteMemories: [],
+                      },
+                      pluginConfig,
+                    );
+                  }),
+                )
+                  .andThen(() => {
+                    const currentIds = events.map((e) => e.id).filter(Boolean);
+                    const now = DateTime.now();
+                    return memory.removeStaleMemories(NAME, currentIds, {
+                      dateRange: {
+                        start: now.toFormat("yyyy-MM-dd"),
+                        end: now.plus({ weeks: 1 }).toFormat("yyyy-MM-dd"),
+                      },
+                    });
+                  })
+                  .map(() => ({ synced: events.length }))
+              );
+          },
+        );
       },
     },
   ],

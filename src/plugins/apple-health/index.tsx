@@ -87,11 +87,8 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
       const body = await c.req.json();
 
       return plugins
-        .getConfig<AppleHealthConfig>(NAME)
+        .requireConfig(NAME, configSchema)
         .andThen((pluginConfig) => {
-          if (!pluginConfig) {
-            return errAsync(appError("plugin", "Plugin not configured", 500));
-          }
           if (!apiKey || apiKey !== pluginConfig.config.apiKey) {
             return errAsync(appError("validation", "Unauthorized"));
           }

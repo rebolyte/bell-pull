@@ -1,7 +1,7 @@
 import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import Parser from "rss-parser";
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { okAsync, ResultAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
 import { appError, pluginError } from "../../errors.ts";
 import { cron } from "../../services/config-schema.ts";
@@ -74,13 +74,7 @@ export const letterboxdPlugin: Plugin<LetterboxdConfig, PluginDeps> = {
         const { log, memory, plugins } = container;
 
         return plugins
-          .getConfig<LetterboxdConfig>(NAME)
-          .andThen((pluginConfig) => {
-            if (!pluginConfig) {
-              return errAsync(appError("plugin", `[${job.name}] Plugin not configured`));
-            }
-            return okAsync(pluginConfig);
-          })
+          .requireConfig(NAME, configSchema)
           .andThen((pluginConfig) => {
             const { username } = pluginConfig.config;
 

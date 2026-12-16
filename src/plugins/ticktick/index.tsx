@@ -184,11 +184,8 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
     apps.admin.get(`/api/plugins/${NAME}/projects`, (c) => {
       const { plugins, log } = container;
       return plugins
-        .getConfig<TickTickConfig>(NAME)
+        .requireConfig(NAME, configSchema)
         .andThen((pluginConfig) => {
-          if (!pluginConfig) {
-            return errAsync(appError("plugin", "Plugin not configured"));
-          }
           return getValidToken(container, pluginConfig).andThen(
             (accessToken) => {
               const existing = pluginConfig.config as Record<string, unknown>;
@@ -274,20 +271,14 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
       const selectedIds = formData.getAll("projectId") as string[];
 
       return plugins
-        .getConfig<TickTickConfig>(NAME)
+        .requireConfig(NAME, configSchema)
         .andThen((pluginConfig) => {
-          if (!pluginConfig) {
-            return errAsync(appError("plugin", "Plugin not configured"));
-          }
           const existing = pluginConfig.config as Record<string, unknown>;
           const merged = { ...existing, selectedProjects: selectedIds };
           return plugins.setConfig(NAME, merged);
         })
-        .andThen(() => plugins.getConfig<TickTickConfig>(NAME))
+        .andThen(() => plugins.requireConfig(NAME, configSchema))
         .andThen((pluginConfig) => {
-          if (!pluginConfig) {
-            return errAsync(appError("plugin", "Plugin not configured"));
-          }
           return getValidToken(container, pluginConfig)
             .andThen((accessToken) => fetchProjects(accessToken, log))
             .map((allProjects) => ({
@@ -374,13 +365,8 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
         const { log, memory, plugins } = container;
 
         return plugins
-          .getConfig<TickTickConfig>(NAME)
+          .requireConfig(NAME, configSchema)
           .andThen((pluginConfig) => {
-            if (!pluginConfig) {
-              return errAsync(
-                appError("plugin", `[${job.name}] Not configured`),
-              );
-            }
             return getValidToken(container, pluginConfig)
               .andThen((accessToken) =>
                 fetchProjects(accessToken, log).andThen((allProjects) => {

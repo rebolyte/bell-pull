@@ -4,62 +4,18 @@ import {
   Filter,
   webhookCallback as telegramWebhookCallback,
 } from "grammy";
-import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import { ResultAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
-import { cron, textarea } from "../../services/config-schema.ts";
 
 import { MEMORY_TAGS } from "../../domains/memory/index.ts";
 import { METRIC_TAGS } from "../../domains/metrics/index.ts";
-import {
-  DEFAULT_APOLOGY,
-  DEFAULT_BACKSTORY,
-  DEFAULT_BRIEFING_PROMPT,
-  DEFAULT_INTAKE_PROMPT,
-  DEFAULT_SYSTEM_PROMPT,
-  makeIntakePrompt,
-  makeSystemPrompt,
-  type TelegramPrompts,
-} from "./prompt.ts";
+import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
+import { configSchema, resolvePrompts, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, makeBot, sendAndStoreMessage } from "./lib.ts";
 import { stripTags } from "../../utils/string.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
-
-const configSchema = z.object({
-  "telegram-send-daily-briefing-schedule": cron(z.string().default("0 9 * * *")),
-  backstory: textarea(
-    z.string().default(DEFAULT_BACKSTORY),
-    "Variables: none (static character definition)",
-  ),
-  systemPrompt: textarea(
-    z.string().default(DEFAULT_SYSTEM_PROMPT),
-    "Variables: {{memories}}, {{date}}",
-  ),
-  intakePrompt: textarea(
-    z.string().default(DEFAULT_INTAKE_PROMPT),
-    "Variables: none (static prompt)",
-  ),
-  briefingPrompt: textarea(
-    z.string().default(DEFAULT_BRIEFING_PROMPT),
-    "Variables: {{memories}}, {{weekdays}}, {{today}}",
-  ),
-  apology: textarea(
-    z.string().default(DEFAULT_APOLOGY),
-    "Variables: none (static message)",
-  ),
-});
-
-type TelegramConfig = z.infer<typeof configSchema>;
-
-const resolvePrompts = (config?: TelegramConfig): TelegramPrompts => ({
-  backstory: config?.backstory ?? DEFAULT_BACKSTORY,
-  systemPrompt: config?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
-  intakePrompt: config?.intakePrompt ?? DEFAULT_INTAKE_PROMPT,
-  briefingPrompt: config?.briefingPrompt ?? DEFAULT_BRIEFING_PROMPT,
-  apology: config?.apology ?? DEFAULT_APOLOGY,
-});
 
 const stripAllTags = stripTags([...MEMORY_TAGS, ...METRIC_TAGS]);
 
@@ -140,7 +96,7 @@ export const handleMessage = async (
         // Retrieve chat history for this chat, which now includes the current message we just stored.
         // by default, we'll get the last 50 messages
         messagesDomain.getChatHistory({ chatId: msgCtx.chatId }),
-        plugins.getConfig<TelegramConfig>("telegram"),
+        plugins.getConfig("telegram", configSchema),
         metrics.topMetrics({ source: "telegram" }),
       ])
     )
@@ -148,9 +104,7 @@ export const handleMessage = async (
       // log.debug`memories: ${{ memories }}`;
     })
     .andThen(([memories, history, telegramPluginConfig, topMetricsSummary]) => {
-      const prompts = resolvePrompts(
-        telegramPluginConfig?.config as TelegramConfig | undefined,
-      );
+      const prompts = resolvePrompts(telegramPluginConfig);
       const formattedMemories = memory.formatMemoriesForPrompt(memories);
       const todayStr = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
       const metricsSection = metrics.formatTopMetricsForPrompt(topMetricsSummary);
