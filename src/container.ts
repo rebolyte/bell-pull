@@ -6,7 +6,7 @@ import { makePluginsDomain } from "./domains/plugins/index.ts";
 import { makeCronLogDomain } from "./domains/cron-log/index.ts";
 import { createDatabase } from "./services/database.ts";
 import { makeLogger } from "./services/logger.ts";
-import { type AppConfig, createConfig } from "./services/config.ts";
+import { createConfig } from "./services/config.ts";
 import { makeLlmService } from "./services/llm.ts";
 
 export const bootstrap = (svcs: Services): Container => {
@@ -27,18 +27,14 @@ export const bootstrap = (svcs: Services): Container => {
   return { ...svcs, messages, memory, metrics, plugins, cronLog };
 };
 
-export const makeContainer = async (
-  overrides?: Omit<Partial<Services>, "config"> & { config?: Partial<AppConfig> },
-) => {
-  const config = createConfig(overrides?.config);
-  const log = overrides?.log ?? await makeLogger(config);
+export const makeContainer = async (): Promise<Container> => {
+  const config = createConfig();
+  const log = await makeLogger(config);
 
-  const svcs: Services = {
+  return bootstrap({
     config,
-    db: overrides?.db ?? createDatabase(config.DATABASE_PATH),
+    db: createDatabase(config.DATABASE_PATH),
     log,
-    llm: overrides?.llm ?? makeLlmService(config, log),
-  };
-
-  return bootstrap(svcs);
+    llm: makeLlmService(config, log),
+  });
 };
