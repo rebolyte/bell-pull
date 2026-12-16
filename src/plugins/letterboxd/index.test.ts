@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, afterEach, beforeAll, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { DateTime } from "luxon";
 import { mswMock, withHandlers } from "../../../tests/fixtures/mocks/server.ts";
 import {

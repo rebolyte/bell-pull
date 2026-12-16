@@ -1,6 +1,5 @@
-import { describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
-import { assertSpyCalls } from "@std/testing/mock";
+import { describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { DateTime } from "luxon";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
 import { sendDailyBriefing } from "./briefing.ts";
@@ -32,10 +31,10 @@ describe("Daily Briefing", () => {
         );
 
         expect(result.isOk()).toBe(true);
-        assertSpyCalls(h.mockAnthropic.streamSpy, 1);
+        expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(1);
 
         const prompt =
-          (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] })
             .messages[0].content as string;
         expect(prompt).toContain("Doctor appointment");
         expect(prompt).toContain("concise briefs");
@@ -62,7 +61,7 @@ describe("Daily Briefing", () => {
         await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123", today);
 
         const prompt =
-          (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] })
             .messages[0].content as string;
         expect(prompt).toContain("Recent (past week)");
         expect(prompt).toContain("Watched: The Brutalist");
@@ -81,7 +80,7 @@ describe("Daily Briefing", () => {
         await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123", fixedDate);
 
         const prompt =
-          (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] })
             .messages[0].content as string;
         expect(prompt).toMatch(/Today:.*Monday/);
         expect(prompt).toMatch(/Tomorrow:.*Tuesday/);
@@ -119,7 +118,7 @@ describe("Daily Briefing", () => {
 
         expect(result.isOk()).toBe(true);
         const prompt =
-          (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] })
             .messages[0].content as string;
         expect(prompt).toContain("No stored memories");
       } finally {
@@ -159,7 +158,7 @@ describe("Daily Briefing", () => {
         await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123", today);
 
         const prompt =
-          (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] })
             .messages[0].content as string;
         expect(prompt).toContain("Today:");
         expect(prompt).toContain("General background:");

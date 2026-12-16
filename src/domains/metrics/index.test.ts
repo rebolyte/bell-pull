@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, beforeAll, beforeEach, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { useHarness } from "../../utils/harness.ts";
 import { makeMetricsDomain, type MetricsDomain } from "./index.ts";
 import { silentLogger } from "../../../tests/fixtures/mocks.ts";

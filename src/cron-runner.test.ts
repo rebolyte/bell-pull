@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, afterEach, beforeAll, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import cron from "node-cron";
 import { ResultAsync } from "neverthrow";
 import { registerPluginCrons, scheduleCron } from "./cron-runner.ts";

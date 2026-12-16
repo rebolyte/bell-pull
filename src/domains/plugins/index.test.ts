@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, beforeAll, beforeEach, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import * as z from "zod";
 import { useHarness } from "../../utils/harness.ts";
 import { makePluginsDomain, type PluginsDomain } from "./index.ts";

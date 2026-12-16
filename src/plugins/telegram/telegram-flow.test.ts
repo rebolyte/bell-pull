@@ -1,6 +1,5 @@
-import { describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
-import { assertSpyCalls } from "@std/testing/mock";
+import { describe, it } from "bun:test";
+import { expect } from "bun:test";
 import type { CommandContext, Context } from "grammy";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
 import { handleHelpCommand, handleMessage, handleStartCommand } from "./index.ts";
@@ -35,8 +34,8 @@ describe("Telegram Message Flow", () => {
         });
 
         // Verify LLM called with user message
-        assertSpyCalls(h.mockAnthropic.streamSpy, 1);
-        const args0 = h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs;
+        expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(1);
+        const args0 = h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs;
         expect(args0.messages?.[0]).toMatchObject({
           role: "user",
           content: expect.stringContaining("Remind me about my doctor"),
@@ -67,8 +66,8 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "/start" }), h.deps);
 
-        assertSpyCalls(h.mockAnthropic.streamSpy, 0);
-        assertSpyCalls(h.mockApi.sendMessage, 0);
+        expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(0);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(0);
       } finally {
         await h.cleanup();
       }
@@ -178,7 +177,7 @@ describe("Telegram Message Flow", () => {
 
         await handleMessage(h.createCtx({ text: "What did I say earlier?" }), h.deps);
 
-        const llmMessages = (h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs).messages ??
+        const llmMessages = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs).messages ??
           [];
         expect(llmMessages).toHaveLength(3);
         expect(llmMessages[0].role).toBe("user");
@@ -203,7 +202,7 @@ describe("Telegram Message Flow", () => {
 
         await handleMessage(h.createCtx({ text: "What do I have scheduled?" }), h.deps);
 
-        const systemPrompt = (h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs).system;
+        const systemPrompt = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs).system;
         expect(systemPrompt).toContain("Meeting with Bob");
         expect(systemPrompt).toContain("formal language");
       } finally {
@@ -225,7 +224,7 @@ describe("Telegram Message Flow", () => {
 
         await handleMessage(h.createCtx({ text: "Hi" }), h.deps);
 
-        const systemPrompt = (h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs)
+        const systemPrompt = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs)
           .system as string;
         expect(systemPrompt).toContain("mood (2 entries)");
         expect(systemPrompt).toContain("energy (1 entries)");
@@ -242,7 +241,7 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "Hi" }), h.deps);
 
-        const systemPrompt = (h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs)
+        const systemPrompt = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs)
           .system as string;
         expect(systemPrompt).not.toContain("Existing tracked metrics");
         expect(systemPrompt).toContain("No metrics tracked yet");
@@ -261,7 +260,7 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "Hello" }), h.deps);
 
-        assertSpyCalls(h.mockApi.sendMessage, 1);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(1);
         expect(h.mockApi.sent[0].text).toContain("difficulty processing");
       } finally {
         await h.cleanup();
@@ -277,14 +276,14 @@ describe("Telegram Message Flow", () => {
         await h.container.db.destroy();
         await handleMessage(h.createCtx({ text: "Hello" }), h.deps);
 
-        assertSpyCalls(h.mockApi.sendMessage, 1);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(1);
         expect(h.mockApi.sent[0].text).toContain("trouble accessing");
       } finally {
         // already destroyed
       }
     });
 
-    it("handles Telegram API failure gracefully", { sanitizeOps: false }, async () => {
+    it("handles Telegram API failure gracefully", async () => {
       const h = await createTestHarness({
         anthropic: { responses: ["Here is my response."] },
         telegram: { failWith: new Error("Telegram API unavailable") },
@@ -294,7 +293,7 @@ describe("Telegram Message Flow", () => {
         await handleMessage(h.createCtx({ text: "Hello" }), h.deps);
 
         // withRetry attempts 3x for response, then error handler fires (not awaited, leaks timers)
-        expect(h.mockApi.sendMessage.calls.length).toBeGreaterThanOrEqual(3);
+        expect(h.mockApi.sendMessage.mock.calls.length).toBeGreaterThanOrEqual(3);
       } finally {
         await h.cleanup();
       }
@@ -313,7 +312,7 @@ describe("Telegram Message Flow", () => {
           h.deps,
         );
 
-        assertSpyCalls(h.mockApi.sendMessage, 1);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(1);
         expect(h.mockApi.sent[0].text).toContain("Good day");
         expect(h.mockApi.sent[0].text).toContain("Noelle");
 
@@ -339,7 +338,7 @@ describe("Telegram Message Flow", () => {
           h.deps,
         );
 
-        assertSpyCalls(h.mockApi.sendMessage, 1);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(1);
         expect(h.mockApi.sent[0].text).toContain("personal assistant");
         expect(h.mockApi.sent[0].text).toContain("/start");
         expect(h.mockApi.sent[0].text).toContain("/help");
@@ -382,8 +381,8 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "" }), h.deps);
 
-        assertSpyCalls(h.mockAnthropic.streamSpy, 0);
-        assertSpyCalls(h.mockApi.sendMessage, 1);
+        expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(0);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(1);
         expect(h.mockApi.sent[0].text).toContain("misunderstood");
 
         await new Promise((r) => setTimeout(r, 150));
@@ -405,7 +404,7 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "Hi" }), h.deps);
 
-        const systemPrompt = (h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs).system;
+        const systemPrompt = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs).system;
         expect(systemPrompt).toContain("intake");
       } finally {
         await h.cleanup();
@@ -426,7 +425,7 @@ describe("Telegram Message Flow", () => {
 
         await handleMessage(h.createCtx({ text: "Hi" }), h.deps);
 
-        const systemPrompt = (h.mockAnthropic.streamSpy.calls[0].args[0] as StreamArgs)
+        const systemPrompt = (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs)
           .system as string;
         expect(systemPrompt.toLowerCase()).not.toContain("intake interview");
       } finally {
