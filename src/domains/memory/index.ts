@@ -14,6 +14,7 @@ import {
 } from "./schema.ts";
 import { extractTag } from "../../utils/string.ts";
 import { type AppError, dbError } from "../../errors.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
 import type { AppConfig } from "../../services/config.ts";
 import type { Database } from "../../services/database.ts";
 import type { Logger } from "../../services/logger.ts";
@@ -303,10 +304,7 @@ const removeStaleMemories = ({ db, log }: MemoryDeps) =>
 };
 
 export const makeMemoryDomain = (deps: MemoryDeps) => ({
-  getAllMemories: getAllMemories(deps),
-  getRelevantMemories: getRelevantMemories(deps),
-  updateMemories: updateMemories(deps),
-  removeStaleMemories: removeStaleMemories(deps),
+  ...bindDeps(deps, { getAllMemories, getRelevantMemories, updateMemories, removeStaleMemories }),
   extractMemories,
   formatMemoriesForPrompt,
   formatCategorizedMemoriesForPrompt,

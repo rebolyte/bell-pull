@@ -8,6 +8,7 @@ import {
   toInsert,
 } from "./schema.ts";
 import { dbError } from "../../errors.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Database } from "../../services/database.ts";
 import type { Logger } from "../../services/logger.ts";
 import type { LLMMessageParam } from "../../services/llm.ts";
@@ -59,8 +60,7 @@ const mapToLLM = (
 };
 
 export const makeMessagesDomain = (deps: MessagesDeps) => ({
-  storeChatMessage: storeChatMessage(deps),
-  getChatHistory: getChatHistory(deps),
+  ...bindDeps(deps, { storeChatMessage, getChatHistory }),
   mapToLLM,
 });
 

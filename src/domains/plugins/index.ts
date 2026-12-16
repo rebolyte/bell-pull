@@ -1,6 +1,7 @@
 import { ok, Result, ResultAsync } from "neverthrow";
 import { parsePluginConfigRow, type PluginConfigRow } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Database } from "../../services/database.ts";
 import type { Logger } from "../../services/logger.ts";
 
@@ -111,14 +112,7 @@ const deleteConfig =
 //     R.mapValues((f) => f(deps)),
 //   );
 
-export const makePluginsDomain = (deps: PluginsDeps) => (
-  {
-    getConfig: getConfig(deps),
-    setConfig: setConfig(deps),
-    setEnabled: setEnabled(deps),
-    listConfigs: listConfigs(deps),
-    deleteConfig: deleteConfig(deps),
-  }
-);
+export const makePluginsDomain = (deps: PluginsDeps) =>
+  bindDeps(deps, { getConfig, setConfig, setEnabled, listConfigs, deleteConfig });
 
 export type PluginsDomain = ReturnType<typeof makePluginsDomain>;
