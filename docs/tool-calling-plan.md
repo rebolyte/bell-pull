@@ -120,6 +120,7 @@ Owned by the domain that executes them, replacing `MEMORY_TAGS` / `METRIC_TAGS`.
 
 | Tool              | Input                             | Executes                        |
 | ----------------- | --------------------------------- | ------------------------------- |
+| `search_memories` | `{ query?, from?, to?, limit? }`  | FTS5 search, read-only (3.6)    |
 | `create_memories` | `{ memories: LLMCreateMemory[] }` | memory insert                   |
 | `edit_memories`   | `{ edits: LLMEditMemory[] }`      | memory update by id             |
 | `delete_memories` | `{ ids: number[] }`               | memory delete by id             |
@@ -202,7 +203,7 @@ run `updateMemories` / `record` / `deleteMetrics`, send `reply.text`.
   error or a skipped duplicate is invisible to it and to the user.
 - A response can be tool calls only, with no text, so it needs a canned fallback or a second call
   anyway.
-- No read tools possible: a tool whose answer the model needs requires a `tool_result`.
+- No `search_memories`: a tool whose answer the model needs requires a `tool_result`.
 
 ### 3.5 Option B: closed loop (recommended)
 
@@ -284,21 +285,87 @@ Loop rules (current models):
 - All `tool_result`s for one response go in a single user message.
 - Check `stop_reason` before running tools: never execute calls from a `refusal` or `max_tokens`
   response (truncated input).
-- Cap iterations (3); then force text with `tool_choice: { type: "none" }`.
+- Cap tool rounds (4: enough for search, then write, then a corrected retry); then force text with
+  `tool_choice: { type: "none" }`.
 
-Cost: two calls for a message that uses tools (tool turn + reply turn), one for chat-only messages.
+Cost: two calls for a message that uses tools (tool turn + reply turn), three when it searches
+first, one for chat-only messages.
 The second call re-sends the same system prompt; prompt caching (`cache_control` on the system block)
 makes that cheap if the prefix is over the minimum cacheable size.
 
-Opens up later (not in scope): read tools such as `search_memories` or `get_metric_trend`, so the
-system prompt no longer needs every memory inlined.
+Opens up later (not in scope): more read tools such as `get_metric_trend`.
 
-### 3.6 handleMessage
+### 3.6 search_memories
+
+Read tool, so it only works with the closed loop. Lets the system prompt stop inlining every memory,
+and gives the model ids for edits and deletes of memories that are not in the prompt.
+
+**Input** (all optional, at least one of `query` / `from` / `to` enforced in Zod):
+
+```ts
+const SearchMemoriesInput = z.strictObject({
+  query: z.string().optional(), // free text, matched against text and tags
+  from: z.string().optional(), // yyyy-MM-dd, inclusive, dated memories only
+  to: z.string().optional(),
+  limit: z.number().int().optional(), // default 20, capped at 50 in code
+});
+```
+
+Description: "Search long-term memory. Call this before saying you don't know or don't remember
+something, before editing or deleting a memory that is not in the list above, and when the user asks
+about a date range outside the coming week." Plus today's date, since the model resolves relative
+dates ("last March") itself.
+
+**Storage: SQLite FTS5.** Checked: `CREATE VIRTUAL TABLE ... USING fts5(...)` works under both
+Deno's and Bun's `node:sqlite`. Migration `0006`:
+
+```sql
+CREATE VIRTUAL TABLE memories_fts USING fts5(
+  text, tags, content='memories', content_rowid='id', tokenize='porter unicode61'
+);
+-- triggers on memories: AFTER INSERT / AFTER DELETE / AFTER UPDATE keep the index in sync
+-- (external-content pattern: delete row from index, insert new values)
+INSERT INTO memories_fts(memories_fts) VALUES ('rebuild');  -- backfill
+```
+
+Porter stemming gives "dentists" -> "dentist"; tags are indexed, so `query: "family"` finds tagged
+memories. `bm25()` orders results.
+
+**Query building is pure:** `toFtsQuery("mom's birthday dinner?")` -> `"mom" OR "birthday" OR
+"dinner"`. Split on non-word characters, drop 1-character tokens, quote each term, join with `OR`, so
+model text can never be FTS syntax (quotes, `-`, `:` and `NEAR` would otherwise error or change
+meaning). Empty after cleaning -> date-only query, or `No memories matched.` if there is no range.
+
+**Domain function** (`memory.searchMemories`, Kysely + `sql` for the `MATCH`):
+
+- `query` only: FTS match, ordered by `bm25`, `limit`.
+- `from` / `to` only: dated memories in range, ordered by date (same shape as `getAllMemories`'s
+  dated query).
+- both: FTS match filtered by date range.
+- returns `Memory[]` through `parseMemory`, as the other queries do.
+
+**Tool result:** the memories formatted with the existing `formatMemoriesForPrompt` (same
+`[ID: n]` lines as the system prompt, so the model reads one format), or `No memories matched.`
+Not an error: an empty result is information. Searches don't count in the saved / failed footer.
+
+**What the system prompt keeps inlining.** Today `handleMessage` inlines `getAllMemories()`: every
+dated and undated memory. With search:
+
+- dated memories from 7 days ago to 14 days ahead (like `getRelevantMemories`, wider forward window),
+- the 50 most recently modified undated memories,
+- a line saying more exist and `search_memories` finds them.
+
+The numbers go in the telegram plugin config. While the store is small (< ~200 memories), inlining
+everything is still fine and keeps chat turns to one call; the switch can be a threshold rather than
+a flag day. Intake mode (< 25 memories) is unchanged.
+
+### 3.7 handleMessage
 
 ```
-store msg -> combine(memories, history, telegram config, topMetrics)
+store msg -> combine(promptMemories (3.6), history, telegram config, topMetrics)
   -> systemPrompt (no format instructions)
   -> runToolLoop({ system, messages: mapToLLM(history), tools: [...memoryTools, ...metricTools] })
+     (memoryTools includes search_memories)
   -> { text, outcomes }
   -> sendAndStoreMessage(text (+ footer))
 ```
@@ -308,7 +375,7 @@ later). `stripAllTags`, `extractMemories`, `extractMetrics` and the second
 `plugins.getConfig("telegram")` go away; the source / `sourcePluginId` for saved rows comes from the
 first config load.
 
-### 3.7 Stored prompt overrides
+### 3.8 Stored prompt overrides
 
 `systemPrompt` is a user-editable textarea. Stored overrides still contain tag instructions and
 would make the model write tags. No compatibility code: reset the override in the dashboard after
@@ -326,14 +393,20 @@ One commit each; type check, lint and tests after every step (Deno or Bun, which
    `toReply`.
 3. **Domain write results.** `createMemories` / `editMemories` / `deleteMemories` and metrics
    record/delete return per-item results (ids, not found, skipped duplicates). Tests.
-4. **Domain tools.** `src/domains/memory/tools.ts`, `src/domains/metrics/tools.ts`: strict input
+4. **Memory search.** Migration `0006` (FTS5 table, sync triggers, rebuild), `toFtsQuery`,
+   `memory.searchMemories`, prompt-memory selection (window + recent undated, threshold). Tests:
+   index stays in sync on insert / edit / delete, stemming, tag match, date-only and combined
+   queries, hostile query text (`"`, `-`, `NEAR`, empty) never throws.
+5. **Domain tools.** `src/domains/memory/tools.ts`, `src/domains/metrics/tools.ts`: strict input
    schemas, `Anthropic.Tool` defs, `parseToolCall`, `execute`, `toToolResult`. Tests: valid, invalid,
-   unknown tool, not found, DB error becomes `failed`, generated `input_schema` snapshot.
-5. **Loop + handleMessage.** `runToolLoop`, wire into `handleMessage`, footer. Integration tests via
+   unknown tool, not found, DB error becomes `failed`, search formatting and empty result, generated
+   `input_schema` snapshot.
+6. **Loop + handleMessage.** `runToolLoop`, wire into `handleMessage`, footer. Integration tests via
    `createTestHarness` with scripted mock responses: tool call then reply (2 calls, row exists, second
    request carries `tool_result`), invalid input then corrected call, DB failure reported, refusal
-   stops without executing, iteration cap forces `tool_choice: none`.
-6. **Prompt and cleanup.** Remove tag instructions and examples from `DEFAULT_SYSTEM_PROMPT`
+   stops without executing, iteration cap forces `tool_choice: none`, search then edit of a memory
+   not in the prompt (3 calls).
+7. **Prompt and cleanup.** Remove tag instructions and examples from `DEFAULT_SYSTEM_PROMPT`
    (`prompt.ts:19-80`), keep behavioural guidelines. Delete `extractMemories`, `extractMetrics`,
    `MEMORY_TAGS`, `METRIC_TAGS`, `CreateMemoriesSchema` / `EditMemoriesSchema` / `DeleteMemoriesSchema`,
    `RecordMetricsSchema` / `DeleteMetricsSchema`, `updateMemories`, and `extractTag` / `stripTag(s)`
@@ -348,7 +421,11 @@ One commit each; type check, lint and tests after every step (Deno or Bun, which
   `claude-haiku-5-5` after the switch.
 - **Effort `low` behaviour.** At `low` the model is more likely to skip a step in long prompts. If it
   under-calls tools, try `medium` before adding prompt text.
-- **Latency.** Two sequential calls on tool turns. The bot sends no typing indicator today; a `sendChatAction("typing")` before the loop would cover the wait.
+- **Latency.** Two sequential calls on tool turns, three with a search. The bot sends no typing indicator today; a `sendChatAction("typing")` before the loop would cover the wait.
+- **Under-searching.** With fewer memories inlined, a model that doesn't search will claim not to
+  know things it has stored. Mitigations: the description's "call this before saying you don't
+  know", the inline threshold, and effort `medium` if `low` skips searches. Worth a small eval of
+  recall questions before shrinking the inline set.
 - **Under-calling.** A model may say "noted" without calling the tool. With Option B, the footer
   makes that visible; the prompt rule ("never say you've saved something unless a tool result
   confirms it") becomes checkable.
@@ -358,6 +435,7 @@ One commit each; type check, lint and tests after every step (Deno or Bun, which
 - **Upgrading later.** Moving to Opus 5.5 or Sonnet 5.5 changes a few things: they reject forced
   `tool_choice`, may return text written before a tool call as an empty progress-update `thinking`
   block (another reason to prefer Option B), and support server-side refusal fallbacks.
-- **Impurity.** New effects: `generate` (network) and `execute` (DB), both at the edge of the loop.
-  `toReply`, `parseToolCall`, `toToolResult` and the footer are pure. The loop itself threads
+- **Impurity.** New effects: `generate` (network) and `execute` (DB reads and writes), both at the
+  edge of the loop. `toReply`, `parseToolCall`, `toToolResult`, `toFtsQuery` and the footer are
+  pure. The FTS triggers are DB-side effects of writes, same as the existing `last_modified` trigger. The loop itself threads
   `messages` through iterations as a value (a fold / recursion, not a mutated array).
