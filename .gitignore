@@ -28,3 +28,6 @@ build/
 *.db
 
 .claude/settings.local.json
+
+# Bun
+node_modules/
