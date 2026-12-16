@@ -56,16 +56,7 @@ export const createTestHarness = async (
 
   const fastRetry = withRetry({ attempts: 3, delayMs: 10 });
 
-  const deps: BotDeps = {
-    config: container.config,
-    log: container.log,
-    llm: container.llm,
-    memory: container.memory,
-    metrics: container.metrics,
-    messages: container.messages,
-    plugins: container.plugins,
-    retry: fastRetry,
-  };
+  const deps: BotDeps = { ...container, retry: fastRetry };
 
   return {
     container,

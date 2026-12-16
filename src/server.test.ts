@@ -1,6 +1,5 @@
 import { assertEquals } from "@std/assert";
-import { createTestDb } from "./utils/harness.ts";
-import { makeContainer } from "./container.ts";
+import { createTestHarness } from "../tests/fixtures/container.ts";
 import { run } from "./main.ts";
 
 const toBaseUrl = (server: Deno.HttpServer) => {
@@ -12,22 +11,13 @@ const toBaseUrl = (server: Deno.HttpServer) => {
 };
 
 Deno.test("Integration Test: Server Lifecycle", async (t) => {
-  const db = await createTestDb();
-
-  const container = await makeContainer({
-    db,
-    config: {
-      TELEGRAM_BOT_TOKEN: "test-token",
-      TELEGRAM_CHAT_ID: "test-chat",
-      ANTHROPIC_API_KEY: "test-key",
-    },
-  });
+  const h = await createTestHarness();
 
   const abortController = new AbortController();
   const servers = await run({
     publicPort: 0,
     adminPort: 0,
-    container,
+    container: h.container,
     signal: abortController.signal,
     enableCrons: false,
   });
@@ -66,5 +56,5 @@ Deno.test("Integration Test: Server Lifecycle", async (t) => {
 
   abortController.abort();
   await Promise.all([servers.public.finished, servers.admin.finished]);
-  await db.destroy();
+  await h.cleanup();
 });
