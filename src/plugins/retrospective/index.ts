@@ -2,7 +2,7 @@ import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
 import type { Bot } from "grammy";
-import type { Container, Plugin } from "../../types/index.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { type AppError, appError } from "../../errors.ts";
 import { cron, textarea } from "../../services/config-schema.ts";
 import { makeBot, sendAndStoreMessage } from "../telegram/lib.ts";
@@ -21,9 +21,11 @@ const configSchema = z.object({
 
 type RetroConfig = z.infer<typeof configSchema>;
 
+type RetroDeps = Deps<"config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins">;
+
 export const sendWeeklyRetrospective = (
   bot: Bot,
-  container: Container,
+  container: RetroDeps,
   chatId?: string,
   today?: DateTime,
 ): ResultAsync<string[], AppError> => {
@@ -90,7 +92,7 @@ export const sendWeeklyRetrospective = (
     });
 };
 
-export const retrospectivePlugin: Plugin<RetroConfig> = {
+export const retrospectivePlugin: Plugin<RetroConfig, RetroDeps> = {
   name: NAME,
   displayName: "Weekly Retrospective",
   configSchema,

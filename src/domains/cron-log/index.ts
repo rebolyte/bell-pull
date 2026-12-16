@@ -1,10 +1,10 @@
 import { Result, ResultAsync } from "neverthrow";
 import { type CronLogEntry, type CronLogRow, parseCronLogRow } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
-import type { Database } from "../../services/database.ts";
-import type { Logger } from "../../services/logger.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
+import type { Deps } from "../../types/index.ts";
 
-type CronLogDeps = { db: Database; log: Logger };
+type CronLogDeps = Deps<"db" | "log">;
 
 const write = ({ db }: CronLogDeps) => (entry: CronLogEntry): ResultAsync<void, AppError> =>
   ResultAsync.fromPromise(
@@ -30,9 +30,6 @@ const query =
     ).andThen((rows) => Result.combine(rows.map(parseCronLogRow)));
   };
 
-export const makeCronLogDomain = (deps: CronLogDeps) => ({
-  write: write(deps),
-  query: query(deps),
-});
+export const makeCronLogDomain = (deps: CronLogDeps) => bindDeps(deps, { write, query });
 
 export type CronLogDomain = ReturnType<typeof makeCronLogDomain>;

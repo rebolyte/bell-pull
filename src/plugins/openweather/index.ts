@@ -1,7 +1,7 @@
 import * as R from "@remeda/remeda";
 import { DateTime } from "luxon";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
-import type { Plugin } from "../../types/index.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { type AppError, appError, pluginError } from "../../errors.ts";
 import {
   configSchema,
@@ -109,7 +109,9 @@ const formatForecast = (
   );
 };
 
-export const openweatherPlugin: Plugin<OpenWeatherConfig> = {
+type PluginDeps = Deps<"config" | "memory" | "plugins">;
+
+export const openweatherPlugin: Plugin<OpenWeatherConfig, PluginDeps> = {
   name: "openweather",
   displayName: "OpenWeather",
   configSchema,

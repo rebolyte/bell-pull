@@ -11,13 +11,13 @@ import {
   type TrendSummary,
 } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
-import type { Database } from "../../services/database.ts";
-import type { Logger } from "../../services/logger.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
+import type { Deps } from "../../types/index.ts";
 import { extractTag } from "../../utils/string.ts";
 import { jsonParsed } from "../../utils/validate.ts";
 import { sql } from "kysely";
 
-type MetricsDeps = { db: Database; log: Logger };
+type MetricsDeps = Deps<"db" | "log">;
 
 const record =
   ({ db, log }: MetricsDeps) => (entries: MetricEntry[]): ResultAsync<void, AppError> =>
@@ -219,12 +219,7 @@ const formatTopMetricsForPrompt = (summaries: MetricSummary[]): string | null =>
 };
 
 export const makeMetricsDomain = (deps: MetricsDeps) => ({
-  record: record(deps),
-  query: query(deps),
-  trends: trends(deps),
-  deleteMetrics: deleteMetrics(deps),
-  topMetrics: topMetrics(deps),
-  extractMetrics: extractMetrics(deps),
+  ...bindDeps(deps, { record, query, trends, deleteMetrics, topMetrics, extractMetrics }),
   formatTrendsForPrompt,
   formatTopMetricsForPrompt,
 });

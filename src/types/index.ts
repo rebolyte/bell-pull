@@ -31,6 +31,8 @@ export type Domains = {
 
 export type Container = Services & Domains;
 
+export type Deps<K extends keyof Container> = Pick<Container, K>;
+
 export type HonoEnv = {
   Variables: {
     container: Container;
@@ -39,11 +41,11 @@ export type HonoEnv = {
 
 export type CronJobRunContext = { name: string; schedule: string };
 
-export type CronJob = {
+export type CronJob<D = Container> = {
   name: string;
   schedule: string; // e.g., "0 9 * * *"
   run: (
-    container: Container,
+    deps: D,
     job: CronJobRunContext,
   ) => ResultAsync<Record<string, unknown> | null, AppError>;
 };
@@ -82,13 +84,13 @@ export type ServerApps = {
   admin: Hono<HonoEnv>;
 };
 
-export interface Plugin<TConfig = unknown> {
+export interface Plugin<TConfig = unknown, D = Container> {
   name: string;
   displayName?: string;
   configSchema?: z.ZodSchema<TConfig>;
   oauth?: OAuthSetup;
-  init?: (apps: ServerApps, container: Container) => void;
-  cronJobs?: CronJob[] | ((config: TConfig) => CronJob[]);
+  init?: (apps: ServerApps, deps: D) => void;
+  cronJobs?: CronJob<D>[] | ((config: TConfig) => CronJob<D>[]);
   onIngest?: (text: string) => Promise<string | null>;
-  settingsUI?: (config: TConfig, container: Container) => unknown;
+  settingsUI?: (config: TConfig, deps: D) => unknown;
 }

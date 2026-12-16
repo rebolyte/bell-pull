@@ -14,12 +14,11 @@ import {
 } from "./schema.ts";
 import { extractTag } from "../../utils/string.ts";
 import { type AppError, dbError } from "../../errors.ts";
-import type { AppConfig } from "../../services/config.ts";
-import type { Database } from "../../services/database.ts";
-import type { Logger } from "../../services/logger.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
+import type { Deps } from "../../types/index.ts";
 import type { PluginConfig } from "../plugins/index.ts";
 
-type MemoryDeps = { config: AppConfig; db: Database; log: Logger };
+type MemoryDeps = Deps<"config" | "db" | "log">;
 
 const getAllMemories = ({ db }: MemoryDeps) =>
 (
@@ -303,10 +302,7 @@ const removeStaleMemories = ({ db, log }: MemoryDeps) =>
 };
 
 export const makeMemoryDomain = (deps: MemoryDeps) => ({
-  getAllMemories: getAllMemories(deps),
-  getRelevantMemories: getRelevantMemories(deps),
-  updateMemories: updateMemories(deps),
-  removeStaleMemories: removeStaleMemories(deps),
+  ...bindDeps(deps, { getAllMemories, getRelevantMemories, updateMemories, removeStaleMemories }),
   extractMemories,
   formatMemoriesForPrompt,
   formatCategorizedMemoriesForPrompt,
