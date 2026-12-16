@@ -2,6 +2,18 @@
 
 Reference: `rebolyte/teddygram` (Bun 1.3, Elysia, bun:test, oxlint/oxfmt, prek, multi-stage oven/bun Dockerfile).
 
+## Status
+
+Done on `claude/bun-migration-plan`. Deviations from the plan below:
+
+- `@logtape/redaction` pinned to `^1.3.5` (Deno had resolved 2.x, pulling a second logtape). All logtape packages now share 1.x.
+- Bun types `Response.json()` as `Promise<unknown>` (Deno: `any`); fetch helpers in openweather, google-calendar, ticktick now cast to their response types.
+- `run()` keeps its `signal` option; abort calls `server.stop()` on both servers.
+- oxlint `no-unused-expressions` set to `allowTaggedTemplates` (logtape's `` log.info`...` `` calls).
+- Deno-only test option `{ sanitizeOps: false }` dropped from one telegram test.
+- Dockerfile keeps running as root (no `USER bun`) so writes to the existing mounted data dir keep working.
+- Not verified here: `docker build` (no daemon in the sandbox; the image layout and CMD were run by hand instead), CI on GitHub, Telegram webhook and OAuth against real services.
+
 ## Goal
 
 Same app, same architecture, new runtime + toolchain. No behavior changes. One PR, ordered commits, suite green at the end.

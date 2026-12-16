@@ -51,7 +51,7 @@ export const makeServers = async (
 
   adminApp.get("/", (c) => {
     return c.json({
-      message: "Deno + Hono + CapnWeb API",
+      message: "Bun + Hono + CapnWeb API",
       version: "1.0.0",
       description: "Single RPC endpoint for all method calls",
       endpoints: {

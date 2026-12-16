@@ -21,7 +21,7 @@ mise trust
 mise activate
 ```
 
-Mise will set up the Deno environment, and Deno will handle its dependencies automatically.
+Mise will set up Bun. Then install dependencies with `bun install`.
 
 ## Quick Start
 
