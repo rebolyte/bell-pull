@@ -1,6 +1,7 @@
-import { ok, Result, ResultAsync } from "neverthrow";
+import type * as z from "@zod/zod";
+import { err, ok, Result, ResultAsync } from "neverthrow";
 import { parsePluginConfigRow, type PluginConfigRow } from "./schema.ts";
-import { type AppError, dbError } from "../../errors.ts";
+import { type AppError, appError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
 
@@ -35,6 +36,26 @@ const getConfig =
         lastModified: parsed.lastModified,
       }));
     });
+
+const requireConfig = (deps: PluginsDeps) =>
+<T = unknown>(
+  pluginName: string,
+  schema?: z.ZodType<T>,
+): ResultAsync<PluginConfig<T>, AppError> =>
+  getConfig(deps)<Record<string, unknown>>(pluginName).andThen((pc) => {
+    const notConfigured = (detail = "", cause?: unknown) =>
+      err(appError("plugin", `[${pluginName}] Plugin not configured${detail}`, cause));
+
+    if (!pc) return notConfigured();
+    if (!schema) return ok(pc as PluginConfig<T>);
+
+    const parsed = schema.safeParse(pc.config);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return notConfigured(`: ${issue?.path.join(".")} ${issue?.message}`, parsed.error);
+    }
+    return ok({ ...pc, config: { ...pc.config, ...parsed.data } as T });
+  });
 
 const setConfig =
   ({ db, log }: PluginsDeps) =>
@@ -112,6 +133,6 @@ const deleteConfig =
 //   );
 
 export const makePluginsDomain = (deps: PluginsDeps) =>
-  bindDeps(deps, { getConfig, setConfig, setEnabled, listConfigs, deleteConfig });
+  bindDeps(deps, { getConfig, requireConfig, setConfig, setEnabled, listConfigs, deleteConfig });
 
 export type PluginsDomain = ReturnType<typeof makePluginsDomain>;

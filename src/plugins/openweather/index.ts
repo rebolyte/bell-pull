@@ -1,8 +1,8 @@
 import * as R from "@remeda/remeda";
 import { DateTime } from "luxon";
-import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import { ResultAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
-import { type AppError, appError, pluginError } from "../../errors.ts";
+import { type AppError, pluginError } from "../../errors.ts";
 import {
   configSchema,
   type ForecastEntry,
@@ -119,41 +119,34 @@ export const openweatherPlugin: Plugin<OpenWeatherConfig, PluginDeps> = {
     {
       name: "openweather-sync",
       schedule: config?.["openweather-sync-schedule"] ?? "0 6 * * *",
-      run: (container, job) => {
+      run: (container) => {
         const { memory, plugins, config } = container;
 
-        const configRes = plugins
-          .getConfig<OpenWeatherConfig>(openweatherPlugin.name)
-          .andThen((pluginConfig) => {
-            if (pluginConfig === null || R.isEmptyish(pluginConfig.config.apiKey)) {
-              return errAsync(appError("plugin", `[${job.name}] Plugin not configured`));
-            }
-            return okAsync(pluginConfig);
-          });
+        return plugins.requireConfig(openweatherPlugin.name, configSchema).andThen(
+          (pluginConfig) => {
+            const { apiKey, location, units } = pluginConfig.config;
 
-        return configRes.andThen((pluginConfig) => {
-          const { apiKey, location, units } = pluginConfig.config;
-
-          return fetchForecast(apiKey, location, units)
-            .andThen((data) => {
-              const text = formatForecast(data, units, config.TIMEZONE);
-              const today = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
-              return memory
-                .updateMemories(
-                  {
-                    memories: [{
-                      date: today,
-                      text,
-                      original: JSON.stringify(data),
-                    }],
-                    editMemories: [],
-                    deleteMemories: [],
-                  },
-                  pluginConfig,
-                )
-                .map(() => ({ weather: text }));
-            });
-        });
+            return fetchForecast(apiKey, location, units)
+              .andThen((data) => {
+                const text = formatForecast(data, units, config.TIMEZONE);
+                const today = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
+                return memory
+                  .updateMemories(
+                    {
+                      memories: [{
+                        date: today,
+                        text,
+                        original: JSON.stringify(data),
+                      }],
+                      editMemories: [],
+                      deleteMemories: [],
+                    },
+                    pluginConfig,
+                  )
+                  .map(() => ({ weather: text }));
+              });
+          },
+        );
       },
     },
   ],

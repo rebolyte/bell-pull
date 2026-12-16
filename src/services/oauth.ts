@@ -169,16 +169,12 @@ export const refreshPluginToken = (
   const { createClient } = oauth;
 
   return container.plugins
-    .getConfig<{
+    .requireConfig<{
       clientId: string;
       clientSecret: string;
       refreshToken?: string;
     }>(pluginName)
     .andThen((configRow) => {
-      if (!configRow) {
-        return errAsync(appError("plugin", "[oauth] Plugin not configured"));
-      }
-
       const config = configRow.config;
       if (!config.refreshToken) {
         return errAsync(appError("plugin", "[oauth] No refresh token available"));
