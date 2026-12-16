@@ -76,7 +76,7 @@ const fetchProjects = (
         log.error`TickTick projects API error: ${res.status} ${text}`;
         throw new Error(`Projects API error: ${res.status}`);
       }
-      return res.json();
+      return res.json() as Promise<TickTickProject[]>;
     }),
     pluginError("TickTick projects fetch failed"),
   );
@@ -95,7 +95,7 @@ const fetchProjectData = (
         log.error`TickTick project data API error: ${res.status} ${text}`;
         throw new Error(`Project data API error: ${res.status}`);
       }
-      return res.json();
+      return res.json() as Promise<TickTickProjectData>;
     }),
     pluginError("TickTick project data fetch failed"),
   ).map((data: TickTickProjectData) => data.tasks ?? []);
@@ -119,7 +119,7 @@ const discoverInboxId = (
         log.error`TickTick create task API error: ${res.status} ${text}`;
         throw new Error(`Create task API error: ${res.status}`);
       }
-      return res.json();
+      return res.json() as Promise<{ id: string; projectId: string }>;
     }),
     pluginError("TickTick discover inbox failed"),
   ).andThen((task: { id: string; projectId: string }) =>

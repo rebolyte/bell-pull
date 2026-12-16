@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { err, ok, Result } from "neverthrow";
 import { type AppError, appError } from "../errors.ts";
 

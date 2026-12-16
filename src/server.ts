@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { honoLogger } from "@logtape/hono";
 import { cors } from "hono/cors";
-import { serveStatic } from "hono/deno";
+import { serveStatic } from "hono/bun";
 import type { Container, HonoEnv, ServerApps } from "./types/index.ts";
 import { makeApiRoutes } from "./routes/api.tsx";
 import { makeDashboardRoutes } from "./routes/dashboard/index.tsx";

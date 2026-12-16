@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";

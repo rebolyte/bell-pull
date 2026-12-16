@@ -1,4 +1,4 @@
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 import { DateTime } from "luxon";
 import { ResultAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
@@ -43,7 +43,7 @@ const fetchForecast = (
         const text = await response.text();
         throw new Error(`OpenWeather API error: ${response.status} ${text}`);
       }
-      return response.json();
+      return response.json() as Promise<ForecastResponse>;
     }),
     pluginError("OpenWeather API error"),
   );

@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { cron, textarea } from "../../services/config-schema.ts";
 import type { PluginConfig } from "../../domains/plugins/index.ts";
 import {

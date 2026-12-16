@@ -1,4 +1,4 @@
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 
 export const extractTag = (tag: string) => (text: string): string | null => {
   const regex = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`);

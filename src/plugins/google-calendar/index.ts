@@ -51,6 +51,15 @@ const getValidToken = (
   return okAsync(config.accessToken);
 };
 
+type EventsResponse = {
+  items?: Array<{
+    id?: string;
+    summary?: string;
+    start?: { dateTime?: string; date?: string };
+    end?: { dateTime?: string; date?: string };
+  }>;
+};
+
 const fetchCalendarEvents = (
   accessToken: string,
   calendarId: string,
@@ -80,19 +89,10 @@ const fetchCalendarEvents = (
           log.error`Google Calendar API error: ${response.status} ${text}`;
           throw new Error(`Calendar API error: ${response.status}`);
         }
-        return response.json();
+        return response.json() as Promise<EventsResponse>;
       }),
     pluginError("Calendar API error"),
-  ).map((
-    data: {
-      items?: Array<{
-        id?: string;
-        summary?: string;
-        start?: { dateTime?: string; date?: string };
-        end?: { dateTime?: string; date?: string };
-      }>;
-    },
-  ) =>
+  ).map((data) =>
     (data.items ?? []).map((event) => ({
       id: event.id ?? "",
       summary: event.summary ?? "Untitled",

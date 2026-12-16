@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
 import type { Bot } from "grammy";

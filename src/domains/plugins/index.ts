@@ -1,4 +1,4 @@
-import type * as z from "@zod/zod";
+import type * as z from "zod";
 import { err, ok, Result, ResultAsync } from "neverthrow";
 import { parsePluginConfigRow, type PluginConfigRow } from "./schema.ts";
 import { type AppError, appError, dbError } from "../../errors.ts";

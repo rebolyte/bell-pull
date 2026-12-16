@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { ResultAsync } from "neverthrow";
 import { match, P } from "ts-pattern";
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 import type { AppConfig } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { type AppError, llmError } from "../errors.ts";

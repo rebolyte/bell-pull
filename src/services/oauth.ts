@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { generateCodeVerifier, generateState } from "arctic";
 import { DateTime } from "luxon";

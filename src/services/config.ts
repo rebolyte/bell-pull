@@ -1,4 +1,4 @@
-import { z } from "@zod/zod";
+import { z } from "zod";
 import type { LogLevel } from "./logger.ts";
 
 const logLevels: readonly LogLevel[] = [

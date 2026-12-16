@@ -1,4 +1,4 @@
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 import { ok, Result, ResultAsync } from "neverthrow";
 import {
   type LLMDeleteMetric,

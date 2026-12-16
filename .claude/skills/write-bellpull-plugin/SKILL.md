@@ -48,7 +48,7 @@ For services with public feeds or simple API keys. Uses cron jobs to fetch perio
 
 ```typescript
 // src/plugins/letterboxd/index.ts
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { Plugin } from "../../types/index.ts";
@@ -210,7 +210,7 @@ For receiving data via HTTP POST (iOS Shortcuts, webhooks, etc.). Uses API key a
 
 ```typescript
 // src/plugins/apple-health/index.ts
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync } from "neverthrow";
 import type { Plugin } from "../../types/index.ts";

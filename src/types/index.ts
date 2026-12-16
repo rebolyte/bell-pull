@@ -1,5 +1,5 @@
 import type { Hono } from "hono";
-import type * as z from "@zod/zod";
+import type * as z from "zod";
 import { ResultAsync } from "neverthrow";
 import { OAuth2Tokens } from "arctic";
 import type { MessagesDomain } from "../domains/messages/index.ts";

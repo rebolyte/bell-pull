@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import Parser from "rss-parser";
 import { okAsync, ResultAsync } from "neverthrow";

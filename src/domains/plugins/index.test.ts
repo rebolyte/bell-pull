@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, it } from "@std/testing/bdd";
 import { expect } from "@std/expect";
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { useHarness } from "../../utils/harness.ts";
 import { makePluginsDomain, type PluginsDomain } from "./index.ts";
 import { silentLogger } from "../../../tests/fixtures/mocks.ts";

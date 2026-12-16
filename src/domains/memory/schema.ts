@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { jsonParsed, parseToResult } from "../../utils/validate.ts";
 
 export const MemorySchema = z.object({
