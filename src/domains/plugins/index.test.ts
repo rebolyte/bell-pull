@@ -27,6 +27,30 @@ describe("Plugins Domain", () => {
     await harness.teardown();
   });
 
+  describe("getConfig", () => {
+    it("returns null when no config row exists, even with a schema", async () => {
+      const result = await plugins.getConfig("missing", schema);
+
+      expect(result._unsafeUnwrap()).toBeNull();
+    });
+
+    it("validates and applies defaults when given a schema", async () => {
+      await plugins.setConfig("weather", { apiKey: "k" });
+
+      const result = await plugins.getConfig("weather", schema);
+
+      expect(result._unsafeUnwrap()?.config).toEqual({ apiKey: "k", units: "imperial" });
+    });
+
+    it("errors when config fails schema", async () => {
+      await plugins.setEnabled("weather", true);
+
+      const result = await plugins.getConfig("weather", schema);
+
+      expect(result.isErr()).toBe(true);
+    });
+  });
+
   describe("requireConfig", () => {
     it("errors when no config row exists", async () => {
       const result = await plugins.requireConfig("missing", schema);
