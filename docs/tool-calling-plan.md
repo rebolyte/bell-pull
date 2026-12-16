@@ -1,7 +1,8 @@
 # Tool calling instead of XML tags
 
 Plan to replace the `<createMemories>` / `<recordMetrics>` / ... tags in Telegram replies with Anthropic
-tool calls, modelled on teddygram's assistant.
+tool calls. Starts from teddygram's fire-and-forget approach and extends it to a closed loop
+that reports save results back to the model.
 
 ## 1. How teddygram does it
 
@@ -81,41 +82,54 @@ Problems:
 
 ## 3. Proposed design
 
-### 3.1 Approach
+### 3.1 Model and request settings
 
-Plain `messages.stream({ ..., tools }).finalMessage()`, one call per message, teddygram-style fire
-and forget. Tool calls are parsed into the existing `MemoryMessageAnalysis` / `MetricMessageAnalysis`
-values, then the existing effectful functions run them. Nothing downstream of extraction changes.
+Switch outright to current models and a current SDK. No transition release, no legacy tag parser.
 
-Not the SDK tool runner (`client.beta.messages.toolRunner` + `betaZodTool`, available in 0.70.1):
+- **SDK:** upgrade `@anthropic-ai/sdk` from 0.70.1 to latest. 0.70.1 types `strict` only in the beta
+  namespace and predates adaptive thinking, `output_config.effort` and refusal fallbacks.
+- **Model:** default `ANTHROPIC_MODEL` to `claude-opus-5-5`. `claude-haiku-5-5` ($0.10 / $0.50 per
+  MTok vs $4 / $20) is the cheap option if cost matters; same design works on both.
+- **Request params** (Opus 5.5 rejects the current ones):
+  - drop `thinking: { type: "disabled" }` (400) and `temperature` (400); thinking is adaptive.
+  - `output_config: { effort: "low" }` to start (chat; default is `medium`). Measure before raising.
+  - `max_tokens` default 4196 -> ~16000; thinking tokens count against it.
+  - `tool_choice` stays `auto` (forced `any` / `tool` is a 400); `{ type: "none" }` still works.
+  - `strict: true` on every tool, schemas with `additionalProperties: false`.
+  - refusal fallbacks: `betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"`
+    (beta namespace). Keep the existing `stop_reason === "refusal"` branch for when the chain refuses.
+- **`MODEL_RATES`** in `llm.ts` needs the current prices.
+- **Text between tool calls.** On Opus 5.5, a note written before a tool call can come back as a
+  progress-update `thinking` block (empty under the default `display: "omitted"`), not a `text`
+  block. So "reply text, then tool calls, in one response" is not reliable: the reply can vanish.
+  This decides the loop question below in favour of 3.5.
 
-- Its `run` callbacks would do the DB writes inside the loop: effects in the middle, not at the edge.
-- It always makes a second request after any tool call (to deliver `tool_result`s).
-- Beta API.
-
-Not structured outputs (`{ reply, memories, metrics }` JSON): the reply would become a JSON string
-field, and it needs a newer SDK/model. Tool calls keep the reply as normal text.
+Not the SDK tool runner (`client.beta.messages.toolRunner` + `betaZodTool`): its `run` callbacks
+would do DB writes inside the SDK's loop, and it is beta. A hand-written loop of ~30 lines keeps
+effects explicit (3.5). Not structured outputs (`{ reply, memories, ... }` JSON): the reply becomes
+a JSON string field, and there is no way to report outcomes back.
 
 ### 3.2 Tools
 
 Owned by the domain that executes them, replacing `MEMORY_TAGS` / `METRIC_TAGS`.
 
-| Tool              | Input                             | Maps to                   |
-| ----------------- | --------------------------------- | ------------------------- |
-| `create_memories` | `{ memories: LLMCreateMemory[] }` | `analysis.memories`       |
-| `edit_memories`   | `{ edits: LLMEditMemory[] }`      | `analysis.editMemories`   |
-| `delete_memories` | `{ ids: string[] }`               | `analysis.deleteMemories` |
-| `record_metrics`  | `{ metrics: LLMMetricEntry[] }`   | `metricAnalysis.toRecord` |
-| `delete_metrics`  | `{ metrics: LLMDeleteMetric[] }`  | `metricAnalysis.toDelete` |
+| Tool              | Input                             | Executes                        |
+| ----------------- | --------------------------------- | ------------------------------- |
+| `create_memories` | `{ memories: LLMCreateMemory[] }` | memory insert                   |
+| `edit_memories`   | `{ edits: LLMEditMemory[] }`      | memory update by id             |
+| `delete_memories` | `{ ids: number[] }`               | memory delete by id             |
+| `record_metrics`  | `{ metrics: LLMMetricEntry[] }`   | `metrics.record` (date default) |
+| `delete_metrics`  | `{ metrics: LLMDeleteMetric[] }`  | `metrics.deleteMetrics`         |
 
-`input_schema` must be an object, so the current top-level arrays get wrapped. Arrays stay so one
-call can carry many items; the model may also call a tool more than once (results concatenated).
+`input_schema` must be an object, so the current top-level arrays get wrapped. The model may also
+call a tool more than once in one response; each call is handled separately. Memory ids become
+integers in the tool schemas (they are strings today only because they came out of tag JSON).
 
 Schemas come from the existing Zod schemas, not hand-written JSON:
 
 ```ts
 // src/domains/memory/tools.ts
-const CreateMemoriesInput = z.object({ memories: z.array(LLMCreateMemorySchema) });
+const CreateMemoriesInput = z.strictObject({ memories: z.array(LLMCreateMemorySchema) });
 
 const toInputSchema = (schema: z.ZodType) =>
   R.omit(z.toJSONSchema(schema, { io: "input" }), ["$schema"]) as Anthropic.Tool.InputSchema;
@@ -127,29 +141,32 @@ export const memoryTools: Anthropic.Tool[] = [
       "Save new facts to long-term memory. Call this whenever the user shares something worth " +
       "remembering (events, preferences, people, plans). Not for facts already in the memory list.",
     input_schema: toInputSchema(CreateMemoriesInput),
+    strict: true,
   },
   ...
 ];
-
-export const memoryAnalysisFromToolCalls = (calls: ToolCall[]): MemoryMessageAnalysis => ...
 ```
 
 Checked: `z.toJSONSchema` on `{ memories: z.array(LLMCreateMemorySchema) }` gives a valid object
-schema (`date` as `anyOf [string, null]`, `required: ["text"]`).
+schema (`date` as `anyOf [string, null]`, `required: ["text"]`). Nested objects need
+`z.strictObject` too for strict mode.
 
-`memoryAnalysisFromToolCalls` is pure: filter by name, `safeParse` each input, concat. An invalid
-input is dropped and returned in an `invalid` list for logging, same as today's `safeParse` misses
-but now visible.
+Descriptions say _when_ to call, not just what. Prompt guidelines that are about one tool ("find the
+ID in the list before deleting") move into that tool's description.
 
-Descriptions should say _when_ to call, not just what (models decide tool use from them). The
-behavioural guidelines in the prompt (e.g. "find the ID in the list before deleting") move into the
-matching tool descriptions where they are about one tool.
+`eager_input_streaming` stays off: inputs are small, and with it on the API stops validating inputs,
+which defeats `strict`.
 
 ### 3.3 LLM service
 
 ```ts
 export type ToolCall = { id: string; name: string; input: unknown };
-export type LLMReply = { text: string; toolCalls: ToolCall[]; stopReason: string | null };
+export type LLMReply = {
+  text: string;
+  toolCalls: ToolCall[];
+  stopReason: Anthropic.StopReason | null;
+  content: Anthropic.ContentBlock[];   // replayed unchanged inside a loop (3.5)
+};
 
 // pure, unit-tested
 export const toReply = (message: Anthropic.Message): LLMReply => ({
@@ -157,101 +174,176 @@ export const toReply = (message: Anthropic.Message): LLMReply => ({
   toolCalls: message.content.filter((b) => b.type === "tool_use")
     .map(({ id, name, input }) => ({ id, name, input })),
   stopReason: message.stop_reason,
+  content: message.content,
 });
 
-const generate = (deps) => ({ messages, systemPrompt, tools }) =>
-  ResultAsync.fromPromise(anthropic.messages.stream({ ..., tools }).finalMessage(), llmError(...))
-    .map(toReply);  // + existing usage log, refusal / empty handling
+const generate = (deps) => ({ messages, systemPrompt, tools, toolChoice }) =>
+  ResultAsync.fromPromise(anthropic.beta.messages.stream({ ... }).finalMessage(), llmError(...))
+    .map(toReply);  // + usage log, refusal / empty handling
 
 const generateText = (deps) => (args) => generate(deps)(args).map((r) => r.text);
 ```
 
-`generateText` keeps its signature for briefing and retrospective. Joining all text blocks also fixes
-the `content[0]` assumption.
+`generateText` keeps its signature for briefing and retrospective; joining all text blocks also
+fixes the `content[0]` assumption.
 
-### 3.4 handleMessage
+### 3.4 Option A: fire and forget (teddygram)
+
+One request. Parse tool calls into the existing `MemoryMessageAnalysis` / `MetricMessageAnalysis`,
+run `updateMemories` / `record` / `deleteMetrics`, send `reply.text`.
+
+- Cheapest: one call per message.
+- The model never learns whether anything saved. It says "noted" before the write happens; a DB
+  error or a skipped duplicate is invisible to it and to the user.
+- Reply text can be empty on Opus 5.5 (3.1), so it needs a canned fallback or a second call anyway.
+- No read tools possible: a tool whose answer the model needs requires a `tool_result`.
+
+### 3.5 Option B: closed loop (recommended)
+
+Execute each tool call, send the real outcome back as a `tool_result`, let the model write the
+reply knowing what happened. Saves and failures reach the user in the model's own words.
 
 ```
-llm.generate({ messages, systemPrompt, tools: [...memoryTools, ...metricTools] })
-  -> reply
-  -> memAnalysis    = memoryAnalysisFromToolCalls(reply.toolCalls)
-     metricAnalysis = metricAnalysisFromToolCalls(reply.toolCalls)
-  -> text = reply.text || followUp(reply)      (see 3.5)
-  -> updateMemories / record / deleteMetrics   (unchanged)
-  -> sendAndStoreMessage(text)                 (text only, as now)
+messages = mapToLLM(history)
+loop (max 3 iterations):
+  reply = llm.generate({ system, messages, tools })               effect: network
+  if reply.stopReason in (refusal, max_tokens) -> stop, apology
+  if no toolCalls -> done, send reply.text
+  parsed   = reply.toolCalls.map(parseToolCall)                     pure
+  outcomes = execute(parsed)                                        effect: db, per call
+  results  = outcomes.map(toToolResult)                             pure
+  messages = [...messages,
+              { role: "assistant", content: reply.content },        unchanged, thinking included
+              { role: "user", content: results }]                   all results in one message
+after max iterations: one more call with tool_choice: none to force a text reply
+send + store final text only
 ```
 
-- `stripAllTags` goes away (kept only for the legacy fallback, 3.6).
-- Debug mode: instead of showing raw tags, append a rendered list of tool calls
-  (`create_memories: 2, record_metrics: 1`) to the reply.
-- The second `plugins.getConfig("telegram")` can reuse the first load while touching this code.
+Pieces, data in / data out:
 
-### 3.5 Tool-only replies
+```ts
+type Parsed =
+  | { kind: "ok"; call: ToolCall; action: ToolAction }      // discriminated by tool name
+  | { kind: "invalid"; call: ToolCall; error: string }
+  | { kind: "unknown"; call: ToolCall };
 
-With `tool_choice: auto` the model usually writes text, then calls tools, then stops with
-`stop_reason: "tool_use"`. Sometimes it emits only tool calls. Options:
+type Outcome =
+  | { kind: "done"; call: ToolCall; summary: string }        // "saved #42: dentist 2026-12-20"
+  | { kind: "failed"; call: ToolCall; error: string };       // validation, not found, db error
 
-1. **Prompt + canned fallback.** Prompt says "always reply to the user in text before using tools";
-   if `text` is still empty, send a short canned acknowledgement. Zero extra calls.
-2. **Follow-up turn.** If `text` is empty: second request with the assistant content plus a
-   `tool_result` per call (`"saved"` or the validation error, `is_error: true`) and
-   `tool_choice: { type: "none" }`, take that text. One extra call, only in that case.
+const parseToolCall = (call: ToolCall): Parsed => ...       // pure, zod safeParse per tool
+const execute = (deps) => (p: Parsed): ResultAsync<Outcome, never> => ...  // errors become Outcomes
+const toToolResult = (o: Outcome): Anthropic.ToolResultBlockParam => ({
+  type: "tool_result",
+  tool_use_id: o.call.id,
+  content: o.kind === "done" ? o.summary : o.error,
+  ...(o.kind === "failed" ? { is_error: true } : {}),
+});
+```
 
-Recommend 2: costs nothing in the common case and also lets the model see validation errors.
-`tool_result` content is decided by the pure parse step, before any DB write, so effects stay at the
-edge. Neither the tool calls nor the results are stored in history (same as teddygram).
+`execute` never fails the chain: a DB error on one call becomes a `failed` outcome for that call,
+the others still run, and the model gets to say "I couldn't save X". Today a single DB error aborts
+the whole message and sends the generic apology.
 
-### 3.6 User-edited system prompts
+Domain functions need to report what happened instead of returning `void`:
 
-`systemPrompt` is a textarea in the telegram plugin config. Stored overrides still contain the tag
-instructions, and the model would keep writing tags instead of calling tools.
+| Today                                                  | Needed                                                                                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `updateMemories(analysis)` -> `void`                   | `createMemories` -> `{ id, text, date }[]` via `.returning`; duplicates reported as skipped (today `onConflict doNothing` hides them) |
+| edits: `parseInt` NaN and missing ids silently skipped | `editMemories` -> per id `updated` / `not found` (`numUpdatedRows`)                                                                   |
+| deletes: same                                          | `deleteMemories` -> per id `deleted` / `not found`                                                                                    |
+| `metrics.record` / `deleteMetrics` -> `void`           | count recorded / deleted, not-found for deletes                                                                                       |
 
-- **Transition release:** run the legacy tag parser too and merge its output with the tool-call
-  analysis; strip tags from the text. Log a warning when tags are found.
-- **Dashboard notice:** if the stored `systemPrompt` contains `<createMemories>` (or any old tag),
-  show "this prompt uses the old tag format; reset or edit it".
-- **Next release:** delete the fallback.
+Returning created ids lets the model edit or delete in the same turn, and lets it tell the user
+exactly what it saved.
 
-Tool protocol now lives in code (tool definitions), so user prompts only describe behaviour and can
-no longer break the data format.
+What the user sees:
+
+- **Success:** model reply after results, e.g. "Saved: dentist Friday 20 Dec at 3pm."
+- **Validation error** (`is_error`): model usually corrects and calls again within the loop; if it
+  can't, it says so.
+- **Not found** (stale id): model says it couldn't find that memory, can ask which one.
+- **DB error:** "I couldn't save that just now" instead of the generic apology.
+- **Optional deterministic footer:** append a code-generated line from the outcomes
+  (`saved 2, failed 1`) so the user can trust it regardless of model wording. Pure function of
+  `Outcome[]`; could replace today's debug-mode tag dump (on for `LOG_LEVEL=debug` only, or always).
+
+Loop rules (current models):
+
+- Within one message's loop, append `reply.content` unchanged (thinking blocks included) and keep
+  `system` and `tools` byte-identical across iterations; editing that prefix invalidates the thinking
+  blocks.
+- Across messages, history is rebuilt from the `messages` table as text only, as now. No earlier
+  thinking is replayed, so nothing there to invalidate. Tool calls and results are not stored.
+- All `tool_result`s for one response go in a single user message.
+- Check `stop_reason` before running tools: never execute calls from a `refusal` or `max_tokens`
+  response (truncated input).
+- Cap iterations (3); then force text with `tool_choice: { type: "none" }`.
+
+Cost: two calls for a message that uses tools (tool turn + reply turn), one for chat-only messages.
+The second call re-sends the same system prompt; prompt caching (`cache_control` on the system block)
+makes that cheap if the prefix is over the minimum cacheable size.
+
+Opens up later (not in scope): read tools such as `search_memories` or `get_metric_trend`, so the
+system prompt no longer needs every memory inlined.
+
+### 3.6 handleMessage
+
+```
+store msg -> combine(memories, history, telegram config, topMetrics)
+  -> systemPrompt (no format instructions)
+  -> runToolLoop({ system, messages: mapToLLM(history), tools: [...memoryTools, ...metricTools] })
+  -> { text, outcomes }
+  -> sendAndStoreMessage(text (+ footer))
+```
+
+`runToolLoop` lives in the telegram plugin (or a small `domains/assistant` if briefing gets tools
+later). `stripAllTags`, `extractMemories`, `extractMetrics` and the second
+`plugins.getConfig("telegram")` go away; the source / `sourcePluginId` for saved rows comes from the
+first config load.
+
+### 3.7 Stored prompt overrides
+
+`systemPrompt` is a user-editable textarea. Stored overrides still contain tag instructions and
+would make the model write tags. No compatibility code: reset the override in the dashboard after
+deploy (or a one-off migration that clears it if it contains `<createMemories>`).
 
 ## 4. Implementation steps
 
-One commit each; `deno check`, `deno lint`, `mise run test` after every step (or the Bun equivalents
-if #20 lands first; nothing here depends on the runtime besides the Zod import path).
+One commit each; type check, lint and tests after every step (Deno or Bun, whichever is on main).
 
-1. **LLM service.** `ToolCall`, `LLMReply`, `toReply`, `generate`; `generateText` wraps it. Mock
-   fixture: `makeMessageResponse` takes content blocks (text and `tool_use`). Tests for `toReply`
-   (text only, text + tools, tools only, multiple text blocks). No behaviour change.
-2. **Domain tools.** `src/domains/memory/tools.ts`, `src/domains/metrics/tools.ts`: wrapped input
-   schemas, `Anthropic.Tool` defs, `*AnalysisFromToolCalls`. Tests: valid, invalid dropped and
-   reported, repeated calls merged, unknown tool ignored, generated `input_schema` snapshot.
-3. **handleMessage.** Pass tools, parse calls, legacy tag fallback merged in, debug rendering,
-   follow-up turn for tool-only replies. Integration tests through `createTestHarness`: tool call
-   creates a memory row, records a metric, tags still work, empty-text path makes a second call with
-   `tool_result`s and `tool_choice: none`.
-4. **Prompt.** Remove tag instructions and examples from `DEFAULT_SYSTEM_PROMPT` (`prompt.ts:19-80`),
-   keep behavioural guidelines, add "reply in text before using tools". Dashboard notice for old-format
-   overrides.
-5. **Cleanup (next release).** Delete legacy fallback, `extractMemories` / `extractMetrics` tag code,
-   `MEMORY_TAGS` / `METRIC_TAGS`, `CreateMemoriesSchema` etc. if unused, `extractTag` / `stripTag(s)`
-   if unused.
-6. **Optional: strict.** In SDK 0.70.1 `strict` exists only on beta tool types. After an SDK upgrade,
-   set `strict: true` and build schemas with `z.strictObject` (`additionalProperties: false`), so
-   inputs are schema-valid by construction. Keep the Zod parse anyway.
+1. **SDK and model.** Upgrade `@anthropic-ai/sdk`; new defaults (`claude-opus-5-5`, effort `low`,
+   `max_tokens` 16000); remove `thinking: disabled` and `temperature`; refusal fallbacks; current
+   `MODEL_RATES`. Briefing and retrospective keep working through `generateText`.
+2. **LLM service.** `ToolCall`, `LLMReply`, `toReply`, `generate`; `generateText` wraps it. Mock
+   fixture `makeMessageResponse` takes content blocks (text, `tool_use`, `thinking`). Tests for
+   `toReply`.
+3. **Domain write results.** `createMemories` / `editMemories` / `deleteMemories` and metrics
+   record/delete return per-item results (ids, not found, skipped duplicates). Tests.
+4. **Domain tools.** `src/domains/memory/tools.ts`, `src/domains/metrics/tools.ts`: strict input
+   schemas, `Anthropic.Tool` defs, `parseToolCall`, `execute`, `toToolResult`. Tests: valid, invalid,
+   unknown tool, not found, DB error becomes `failed`, generated `input_schema` snapshot.
+5. **Loop + handleMessage.** `runToolLoop`, wire into `handleMessage`, footer. Integration tests via
+   `createTestHarness` with scripted mock responses: tool call then reply (2 calls, row exists, second
+   request carries `tool_result`), invalid input then corrected call, DB failure reported, refusal
+   stops without executing, iteration cap forces `tool_choice: none`.
+6. **Prompt and cleanup.** Remove tag instructions and examples from `DEFAULT_SYSTEM_PROMPT`
+   (`prompt.ts:19-80`), keep behavioural guidelines. Delete `extractMemories`, `extractMetrics`,
+   `MEMORY_TAGS`, `METRIC_TAGS`, `CreateMemoriesSchema` / `EditMemoriesSchema` / `DeleteMemoriesSchema`,
+   `RecordMetricsSchema` / `DeleteMetricsSchema`, `updateMemories`, and `extractTag` / `stripTag(s)`
+   if nothing else uses them. Reset the stored prompt override.
 
 ## 5. Risks and notes
 
-- **Token cost.** Five tool definitions add a few hundred input tokens per request; removing ~60
-  prompt lines of format instructions roughly offsets it. Tools render before the system prompt, so
-  they would be a stable prefix if prompt caching is added later.
-- **Model behaviour.** Default model is Haiku 4.5, which supports tools with `tool_choice: auto` and
-  the current `thinking: disabled` + `temperature`. Newer models (Opus 5.5, Sonnet 5.5) reject
-  disabled thinking, `temperature` and forced `tool_choice`, so the design only uses `auto`; the
-  request params need revisiting on any model change regardless of this work.
-- **Under-calling.** A model may say "noted" without calling the tool, as it can skip tags today.
-  The existing guideline ("never say you've noted something unless...") stays, rephrased for tools.
-- **Edit IDs.** `LLMEditMemorySchema.id` is a string while memory IDs are numbers. Could tighten to
-  an integer in the tool schema; left as is to keep `updateMemories` unchanged.
-- **Impurity.** `generate` is the only effect added (network). Parsing tool calls and building
-  `tool_result`s are pure; DB writes stay in the existing domain functions, after parsing.
+- **Cost.** Opus 5.5 is 4x Haiku 4.5 input and output, and Option B adds a second call on tool turns.
+  Effort `low`, prompt caching and `claude-haiku-5-5` are the levers. Five tool definitions add a few
+  hundred input tokens; removing ~60 prompt lines of format instructions roughly offsets that.
+- **Latency.** Two sequential calls on tool turns. The bot sends no typing indicator today; a `sendChatAction("typing")` before the loop would cover the wait.
+- **Under-calling.** A model may say "noted" without calling the tool. With Option B, the footer
+  makes that visible; the prompt rule ("never say you've saved something unless a tool result
+  confirms it") becomes checkable.
+- **Fallback models.** A server-side refusal fallback runs on another model, which drops Opus 5.5's
+  thinking blocks for the rest of that loop. Request still succeeds.
+- **Impurity.** New effects: `generate` (network) and `execute` (DB), both at the edge of the loop.
+  `toReply`, `parseToolCall`, `toToolResult` and the footer are pure. The loop itself threads
+  `messages` through iterations as a value (a fold / recursion, not a mutated array).
