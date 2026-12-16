@@ -84,25 +84,30 @@ Problems:
 
 ### 3.1 Model and request settings
 
-Switch outright to current models and a current SDK. No transition release, no legacy tag parser.
+Switch outright to Claude Haiku 5.5 and a current SDK. No transition release, no legacy tag parser.
 
-- **SDK:** upgrade `@anthropic-ai/sdk` from 0.70.1 to latest. 0.70.1 types `strict` only in the beta
-  namespace and predates adaptive thinking, `output_config.effort` and refusal fallbacks.
-- **Model:** default `ANTHROPIC_MODEL` to `claude-opus-5-5`. `claude-haiku-5-5` ($0.10 / $0.50 per
-  MTok vs $4 / $20) is the cheap option if cost matters; same design works on both.
-- **Request params** (Opus 5.5 rejects the current ones):
-  - drop `thinking: { type: "disabled" }` (400) and `temperature` (400); thinking is adaptive.
+- **SDK:** upgrade `@anthropic-ai/sdk` from 0.70.1 to latest. 0.70.1 predates adaptive thinking and
+  `output_config.effort`, and types `strict` only in the beta namespace.
+- **Model:** default `ANTHROPIC_MODEL` to `claude-haiku-5-5` (no date suffix). $0.10 / $0.50 per MTok
+  for prompts up to 100K tokens ($0.50 / $2.50 above), vs $1 / $5 for Haiku 4.5 today.
+- **Request params** (Haiku 5.5 rejects some current ones):
+  - drop `temperature` (400 on non-default values). Leave `thinking` unset: adaptive is the default.
+    `thinking: disabled` is still accepted at effort `high` or below, but effort is the better lever.
   - `output_config: { effort: "low" }` to start (chat; default is `medium`). Measure before raising.
-  - `max_tokens` default 4196 -> ~16000; thinking tokens count against it.
-  - `tool_choice` stays `auto` (forced `any` / `tool` is a 400); `{ type: "none" }` still works.
+  - `max_tokens` default 4196 -> ~16000; thinking tokens count against it, and the new tokenizer
+    makes the same text ~30% more tokens.
+  - `tool_choice` stays `auto`. Forced `any` / `tool` is accepted on Haiku 5.5 but skips thinking;
+    `{ type: "none" }` forces a text-only reply.
   - `strict: true` on every tool, schemas with `additionalProperties: false`.
-  - refusal fallbacks: `betas: ["server-side-fallback-2026-07-01"]`, `fallbacks: "default"`
-    (beta namespace). Keep the existing `stop_reason === "refusal"` branch for when the chain refuses.
-- **`MODEL_RATES`** in `llm.ts` needs the current prices.
-- **Text between tool calls.** On Opus 5.5, a note written before a tool call can come back as a
-  progress-update `thinking` block (empty under the default `display: "omitted"`), not a `text`
-  block. So "reply text, then tool calls, in one response" is not reliable: the reply can vanish.
-  This decides the loop question below in favour of 3.5.
+  - no `fallbacks` parameter: Haiku 5.5 has no server-side refusal fallback (a model list is a 400).
+    Keep the existing `stop_reason === "refusal"` branch; refusals are new compared with Haiku 4.5.
+  - no assistant prefill (400). `generateText` only logs when the last message is from the
+    assistant; make that an error instead. `mapToLLM(history)` already ends with the user's message.
+- **Responses can start with `thinking` blocks** (empty text by default). Read blocks by type, never
+  `content[0]`, and replay them unchanged inside a tool loop.
+- **`MODEL_RATES`** in `llm.ts`: add Haiku 5.5 with both rate cards (pick by prompt size).
+- **Prompt caching** minimum on Haiku 5.5 is 512 tokens (4,096 on Haiku 4.5), so the system prompt
+  is now big enough to cache.
 
 Not the SDK tool runner (`client.beta.messages.toolRunner` + `betaZodTool`): its `run` callbacks
 would do DB writes inside the SDK's loop, and it is beta. A hand-written loop of ~30 lines keeps
@@ -178,7 +183,7 @@ export const toReply = (message: Anthropic.Message): LLMReply => ({
 });
 
 const generate = (deps) => ({ messages, systemPrompt, tools, toolChoice }) =>
-  ResultAsync.fromPromise(anthropic.beta.messages.stream({ ... }).finalMessage(), llmError(...))
+  ResultAsync.fromPromise(anthropic.messages.stream({ ... }).finalMessage(), llmError(...))
     .map(toReply);  // + usage log, refusal / empty handling
 
 const generateText = (deps) => (args) => generate(deps)(args).map((r) => r.text);
@@ -195,7 +200,8 @@ run `updateMemories` / `record` / `deleteMetrics`, send `reply.text`.
 - Cheapest: one call per message.
 - The model never learns whether anything saved. It says "noted" before the write happens; a DB
   error or a skipped duplicate is invisible to it and to the user.
-- Reply text can be empty on Opus 5.5 (3.1), so it needs a canned fallback or a second call anyway.
+- A response can be tool calls only, with no text, so it needs a canned fallback or a second call
+  anyway.
 - No read tools possible: a tool whose answer the model needs requires a `tool_result`.
 
 ### 3.5 Option B: closed loop (recommended)
@@ -312,9 +318,9 @@ deploy (or a one-off migration that clears it if it contains `<createMemories>`)
 
 One commit each; type check, lint and tests after every step (Deno or Bun, whichever is on main).
 
-1. **SDK and model.** Upgrade `@anthropic-ai/sdk`; new defaults (`claude-opus-5-5`, effort `low`,
-   `max_tokens` 16000); remove `thinking: disabled` and `temperature`; refusal fallbacks; current
-   `MODEL_RATES`. Briefing and retrospective keep working through `generateText`.
+1. **SDK and model.** Upgrade `@anthropic-ai/sdk`; new defaults (`claude-haiku-5-5`, effort `low`,
+   `max_tokens` 16000); remove `thinking: disabled` and `temperature`; prefill guard becomes an
+   error; Haiku 5.5 in `MODEL_RATES`. Briefing and retrospective keep working through `generateText`.
 2. **LLM service.** `ToolCall`, `LLMReply`, `toReply`, `generate`; `generateText` wraps it. Mock
    fixture `makeMessageResponse` takes content blocks (text, `tool_use`, `thinking`). Tests for
    `toReply`.
@@ -335,15 +341,23 @@ One commit each; type check, lint and tests after every step (Deno or Bun, which
 
 ## 5. Risks and notes
 
-- **Cost.** Opus 5.5 is 4x Haiku 4.5 input and output, and Option B adds a second call on tool turns.
-  Effort `low`, prompt caching and `claude-haiku-5-5` are the levers. Five tool definitions add a few
-  hundred input tokens; removing ~60 prompt lines of format instructions roughly offsets that.
+- **Cost.** Haiku 5.5 is a tenth of Haiku 4.5's per-token price, but the same text is ~30% more
+  tokens and thinking adds output tokens. Option B adds a second call on tool turns; prompt caching
+  the system prompt keeps that cheap. Five tool definitions add a few hundred input tokens; removing
+  ~60 prompt lines of format instructions roughly offsets that. Recount with `count_tokens` against
+  `claude-haiku-5-5` after the switch.
+- **Effort `low` behaviour.** At `low` the model is more likely to skip a step in long prompts. If it
+  under-calls tools, try `medium` before adding prompt text.
 - **Latency.** Two sequential calls on tool turns. The bot sends no typing indicator today; a `sendChatAction("typing")` before the loop would cover the wait.
 - **Under-calling.** A model may say "noted" without calling the tool. With Option B, the footer
   makes that visible; the prompt rule ("never say you've saved something unless a tool result
   confirms it") becomes checkable.
-- **Fallback models.** A server-side refusal fallback runs on another model, which drops Opus 5.5's
-  thinking blocks for the rest of that loop. Request still succeeds.
+- **Refusals.** New on Haiku 5.5 (safety classifiers; categories in `stop_details`). No fallback
+  model: the existing refusal branch sends the apology. A refusal inside the loop stops it without
+  running that response's tool calls.
+- **Upgrading later.** Moving to Opus 5.5 or Sonnet 5.5 changes a few things: they reject forced
+  `tool_choice`, may return text written before a tool call as an empty progress-update `thinking`
+  block (another reason to prefer Option B), and support server-side refusal fallbacks.
 - **Impurity.** New effects: `generate` (network) and `execute` (DB), both at the edge of the loop.
   `toReply`, `parseToolCall`, `toToolResult` and the footer are pure. The loop itself threads
   `messages` through iterations as a value (a fold / recursion, not a mutated array).
