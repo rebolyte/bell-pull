@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { jsonParsed, parseToResult } from "../../utils/validate.ts";
+import { parseToResult } from "../../utils/validate.ts";
 
 export const MemorySchema = z.object({
   id: z.number(),
@@ -39,18 +39,6 @@ export const LLMCreateMemorySchema = z.object({
   original: z.string().nullable().optional(),
 });
 
-export const LLMEditMemorySchema = z.object({
-  id: z.string(),
-  text: z.string().optional(),
-  date: z.string().nullable().optional(),
-});
-
-export const LLMDeleteMemoryIdsSchema = z.array(z.string());
-
-export const CreateMemoriesSchema = jsonParsed(z.array(LLMCreateMemorySchema));
-export const EditMemoriesSchema = jsonParsed(z.array(LLMEditMemorySchema));
-export const DeleteMemoriesSchema = jsonParsed(LLMDeleteMemoryIdsSchema);
-
 export type Memory = z.output<typeof MemorySchema>;
 
 export type CategorizedMemories = {
@@ -61,7 +49,6 @@ export type CategorizedMemories = {
 };
 export type CreateMemoryInput = z.input<typeof CreateMemoryInputSchema>;
 export type LLMCreateMemory = z.infer<typeof LLMCreateMemorySchema>;
-export type LLMEditMemory = z.infer<typeof LLMEditMemorySchema>;
 
 export const parseMemory = parseToResult(MemorySchema);
 export const parseMemoryInput = parseToResult(CreateMemoryInputSchema);

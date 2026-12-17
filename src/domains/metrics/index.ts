@@ -1,10 +1,7 @@
 import * as R from "remeda";
-import { ok, okAsync, Result, ResultAsync } from "neverthrow";
+import { okAsync, Result, ResultAsync } from "neverthrow";
 import {
   type LLMDeleteMetric,
-  LLMDeleteMetricSchema,
-  type LLMMetricEntry,
-  LLMMetricEntrySchema,
   type Metric,
   type MetricEntry,
   parseMetric,
@@ -13,8 +10,6 @@ import {
 import { type AppError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
-import { extractTag } from "../../utils/string.ts";
-import { jsonParsed } from "../../utils/validate.ts";
 import { sql } from "kysely";
 
 type MetricsDeps = Deps<"db" | "log">;
@@ -200,38 +195,6 @@ const deleteMetrics =
     });
   };
 
-const RecordMetricsSchema = jsonParsed(LLMMetricEntrySchema.array());
-const DeleteMetricsSchema = jsonParsed(LLMDeleteMetricSchema.array());
-
-export const METRIC_TAGS = ["recordMetrics", "deleteMetrics"] as const;
-
-export type MetricMessageAnalysis = {
-  toRecord: LLMMetricEntry[];
-  toDelete: LLMDeleteMetric[];
-};
-
-const extractMetrics =
-  ({ log }: MetricsDeps) =>
-  (messageText: string): Result<MetricMessageAnalysis, never> => {
-    const recordJSON = extractTag("recordMetrics")(messageText ?? "");
-    const deleteJSON = extractTag("deleteMetrics")(messageText ?? "");
-
-    const toRecord = recordJSON ? RecordMetricsSchema.safeParse(recordJSON) : null;
-    const toDelete = deleteJSON ? DeleteMetricsSchema.safeParse(deleteJSON) : null;
-
-    if (toRecord && !toRecord.success) {
-      log.warn`Failed to parse recordMetrics: ${toRecord.error.message}`;
-    }
-    if (toDelete && !toDelete.success) {
-      log.warn`Failed to parse deleteMetrics: ${toDelete.error.message}`;
-    }
-
-    return ok({
-      toRecord: toRecord?.success ? toRecord.data : [],
-      toDelete: toDelete?.success ? toDelete.data : [],
-    });
-  };
-
 export type MetricSummary = { metric: string; count: number };
 
 const topMetrics =
@@ -259,7 +222,7 @@ const formatTopMetricsForPrompt = (summaries: MetricSummary[]): string | null =>
 };
 
 export const makeMetricsDomain = (deps: MetricsDeps) => ({
-  ...bindDeps(deps, { record, query, trends, deleteMetrics, topMetrics, extractMetrics }),
+  ...bindDeps(deps, { record, query, trends, deleteMetrics, topMetrics }),
   formatTrendsForPrompt,
   formatTopMetricsForPrompt,
 });

@@ -100,19 +100,15 @@ export const letterboxdPlugin: Plugin<LetterboxdConfig, PluginDeps> = {
                     ? `Watched: ${entry.title}. ${entry.contentSnippet}`
                     : `Watched: ${entry.title}`;
 
-                  return memory.updateMemories(
-                    {
-                      memories: [
-                        {
-                          date: memoryDate,
-                          text,
-                          externalId: entry.link || null,
-                          original: JSON.stringify(entry),
-                        },
-                      ],
-                      editMemories: [],
-                      deleteMemories: [],
-                    },
+                  return memory.createMemories(
+                    [
+                      {
+                        date: memoryDate,
+                        text,
+                        externalId: entry.link || null,
+                        original: JSON.stringify(entry),
+                      },
+                    ],
                     pluginConfig,
                   );
                 }),

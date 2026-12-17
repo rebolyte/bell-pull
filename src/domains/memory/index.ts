@@ -1,19 +1,14 @@
 import { DateTime } from "luxon";
 import * as R from "remeda";
-import { ok, okAsync, Result, ResultAsync } from "neverthrow";
+import { okAsync, Result, ResultAsync } from "neverthrow";
 import { sql } from "kysely";
 import {
   type CategorizedMemories,
-  CreateMemoriesSchema,
-  DeleteMemoriesSchema,
-  EditMemoriesSchema,
   type LLMCreateMemory,
-  type LLMEditMemory,
   type Memory,
   parseMemory,
 } from "./schema.ts";
 import { toFtsQuery } from "./fts.ts";
-import { extractTag } from "../../utils/string.ts";
 import { type AppError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
@@ -256,30 +251,6 @@ const formatCategorizedMemoriesForPrompt = (categorized: CategorizedMemories) =>
   );
 };
 
-export type MemoryMessageAnalysis = {
-  memories: LLMCreateMemory[];
-  editMemories: LLMEditMemory[];
-  deleteMemories: string[];
-};
-
-export const MEMORY_TAGS = ["createMemories", "editMemories", "deleteMemories"] as const;
-
-const extractMemories = (messageText: string): Result<MemoryMessageAnalysis, never> => {
-  const createJSON = extractTag("createMemories")(messageText ?? "");
-  const editJSON = extractTag("editMemories")(messageText ?? "");
-  const deleteJSON = extractTag("deleteMemories")(messageText ?? "");
-
-  const toCreate = createJSON ? CreateMemoriesSchema.safeParse(createJSON) : null;
-  const toEdit = editJSON ? EditMemoriesSchema.safeParse(editJSON) : null;
-  const toDelete = deleteJSON ? DeleteMemoriesSchema.safeParse(deleteJSON) : null;
-
-  return ok({
-    memories: toCreate?.success ? toCreate.data : [],
-    editMemories: toEdit?.success ? toEdit.data : [],
-    deleteMemories: toDelete?.success ? toDelete.data : [],
-  });
-};
-
 export type SavedMemory = { id: number; text: string; date: string | null };
 
 export type CreateMemoriesResult = { saved: SavedMemory[]; skipped: LLMCreateMemory[] };
@@ -450,30 +421,6 @@ const deleteMemories =
     });
   };
 
-type UpdateMemoriesDeps = {
-  createMemories: ReturnType<typeof createMemories>;
-  editMemories: ReturnType<typeof editMemories>;
-  deleteMemories: ReturnType<typeof deleteMemories>;
-};
-
-const parseIds = (ids: string[]): number[] =>
-  ids.map((id) => parseInt(id, 10)).filter((id) => !isNaN(id));
-
-const updateMemories =
-  (fns: UpdateMemoriesDeps) =>
-  (analysis: MemoryMessageAnalysis, pluginConfig?: PluginConfig): ResultAsync<void, AppError> =>
-    fns
-      .createMemories(analysis.memories, pluginConfig)
-      .andThen(() =>
-        fns.editMemories(
-          analysis.editMemories.flatMap((m) =>
-            parseIds([m.id]).map((id) => ({ id, text: m.text, date: m.date })),
-          ),
-        ),
-      )
-      .andThen(() => fns.deleteMemories(parseIds(analysis.deleteMemories)))
-      .map(() => undefined);
-
 type RemoveStaleOpts = {
   dateRange?: { start: string; end: string };
 };
@@ -527,12 +474,9 @@ export const makeMemoryDomain = (deps: MemoryDeps) => {
     ...reads,
     getPromptMemories: getPromptMemories({ ...deps, getAllMemories: reads.getAllMemories }),
     ...writes,
-    updateMemories: updateMemories(writes),
-    extractMemories,
     formatMemoriesForPrompt,
     formatCategorizedMemoriesForPrompt,
   };
 };
 
-export { extractMemories };
 export type MemoryDomain = ReturnType<typeof makeMemoryDomain>;

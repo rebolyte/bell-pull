@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, it } from "bun:test";
 import { expect } from "bun:test";
 import { useHarness } from "../../utils/harness.ts";
 import type { AppConfig } from "../../services/config.ts";
-import { extractMemories, makeMemoryDomain, MemoryDomain } from "./index.ts";
+import { makeMemoryDomain, MemoryDomain } from "./index.ts";
 import type { CategorizedMemories, Memory } from "./schema.ts";
 import { DateTime } from "luxon";
 import type { Database } from "../../services/database.ts";
@@ -10,87 +10,6 @@ import { silentLogger } from "../../../tests/fixtures/mocks.ts";
 import type { PluginConfig } from "../plugins/index.ts";
 
 describe("Memory Domain", () => {
-  describe("extractMemories", () => {
-    it("should extract createMemories from message", () => {
-      const message = `Here's my response
-<createMemories>[{"text": "Remember to buy milk", "date": "2024-01-15"}]</createMemories>`;
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.memories).toHaveLength(1);
-      expect(analysis.memories[0].text).toBe("Remember to buy milk");
-      expect(analysis.memories[0].date).toBe("2024-01-15");
-    });
-
-    it("should extract editMemories from message", () => {
-      const message = `Updated!
-<editMemories>[{"id": "abc123", "text": "Updated text"}]</editMemories>`;
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.editMemories).toHaveLength(1);
-      expect(analysis.editMemories[0].id).toBe("abc123");
-      expect(analysis.editMemories[0].text).toBe("Updated text");
-    });
-
-    it("should extract deleteMemories from message", () => {
-      const message = `Deleted those memories
-<deleteMemories>["abc123", "def456"]</deleteMemories>`;
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.deleteMemories).toEqual(["abc123", "def456"]);
-    });
-
-    it("should handle all three operations in one message", () => {
-      const message = `Done!
-<createMemories>[{"text": "New one"}]</createMemories>
-<editMemories>[{"id": "xyz", "text": "Changed"}]</editMemories>
-<deleteMemories>["old1"]</deleteMemories>`;
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.memories).toHaveLength(1);
-      expect(analysis.editMemories).toHaveLength(1);
-      expect(analysis.deleteMemories).toHaveLength(1);
-    });
-
-    it("should return empty arrays for no memory tags", () => {
-      const message = "Just a regular response with no memory operations.";
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.memories).toEqual([]);
-      expect(analysis.editMemories).toEqual([]);
-      expect(analysis.deleteMemories).toEqual([]);
-    });
-
-    it("should handle invalid JSON gracefully", () => {
-      const message = `Response
-<createMemories>invalid json here</createMemories>`;
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.memories).toEqual([]);
-    });
-
-    it("should validate schema and reject invalid memory objects", () => {
-      const message = `Response
-<createMemories>[{"wrongField": "value"}]</createMemories>`;
-
-      const result = extractMemories(message);
-      expect(result.isOk()).toBe(true);
-      const analysis = result._unsafeUnwrap();
-      expect(analysis.memories).toEqual([]);
-    });
-  });
-
   describe("formatMemoriesForPrompt", () => {
     it("should format dated and undated memories correctly", () => {
       const { formatMemoriesForPrompt } = makeMemoryDomain({
@@ -411,6 +330,30 @@ describe("Memory Domain", () => {
         expect(second.saved[0].text).toBe("Standup 2");
       });
 
+      it("updates text and date when externalId matches", async () => {
+        const base = { text: "Calendar: Standup (9:00 AM)", externalId: "gcal-abc123" };
+        await memoryDomain.createMemories([{ ...base, date: "2024-06-15" }], pluginConfig);
+        await memoryDomain.createMemories(
+          [{ date: "2024-06-16", text: "Calendar: Standup (10:00 AM)", externalId: "gcal-abc123" }],
+          pluginConfig,
+        );
+
+        const all = (await memoryDomain.getAllMemories())._unsafeUnwrap();
+        expect(all).toHaveLength(1);
+        expect(all[0].text).toBe("Calendar: Standup (10:00 AM)");
+        expect(all[0].date).toEqual(new Date("2024-06-16"));
+      });
+
+      it("updates tags when externalId matches", async () => {
+        const memory = { date: "2024-06-15", text: "To do: Buy milk", externalId: "tt-001" };
+        await memoryDomain.createMemories([{ ...memory, tags: ["groceries"] }], pluginConfig);
+        await memoryDomain.createMemories([{ ...memory, tags: ["shopping"] }], pluginConfig);
+
+        const all = (await memoryDomain.getAllMemories())._unsafeUnwrap();
+        expect(all).toHaveLength(1);
+        expect(all[0].tags).toEqual(["shopping"]);
+      });
+
       it("skips no-externalId duplicate even when externalId row shares date and text", async () => {
         const plain = { date: "2024-06-15", text: "Same" };
         await memoryDomain.createMemories([plain], pluginConfig);
@@ -630,117 +573,6 @@ describe("Memory Domain", () => {
 
       it("returns empty result for empty input", async () => {
         expect((await memoryDomain.deleteMemories([]))._unsafeUnwrap()).toEqual([]);
-      });
-    });
-
-    describe("updateMemories", () => {
-      const pluginConfig = { pluginName: "test-plugin", id: 1 } as PluginConfig;
-
-      it("should upsert memories with externalId on repeated runs", async () => {
-        const analysis = {
-          memories: [
-            {
-              date: "2024-06-15",
-              text: "Calendar: Standup (9:00 AM - 9:30 AM)",
-              externalId: "gcal-abc123",
-              original: '{"summary":"Standup"}',
-            },
-          ],
-          editMemories: [],
-          deleteMemories: [],
-        };
-
-        const first = await memoryDomain.updateMemories(analysis, pluginConfig);
-        expect(first.isOk()).toBe(true);
-
-        const second = await memoryDomain.updateMemories(analysis, pluginConfig);
-        expect(second.isOk()).toBe(true);
-
-        const all = await memoryDomain.getAllMemories();
-        expect(all._unsafeUnwrap()).toHaveLength(1);
-      });
-
-      it("should update text/date when externalId matches", async () => {
-        const initial = {
-          memories: [
-            {
-              date: "2024-06-15",
-              text: "Calendar: Standup (9:00 AM)",
-              externalId: "gcal-abc123",
-            },
-          ],
-          editMemories: [],
-          deleteMemories: [],
-        };
-        await memoryDomain.updateMemories(initial, pluginConfig);
-
-        const updated = {
-          memories: [
-            {
-              date: "2024-06-16",
-              text: "Calendar: Standup (10:00 AM)",
-              externalId: "gcal-abc123",
-            },
-          ],
-          editMemories: [],
-          deleteMemories: [],
-        };
-        const result = await memoryDomain.updateMemories(updated, pluginConfig);
-        expect(result.isOk()).toBe(true);
-
-        const all = (await memoryDomain.getAllMemories())._unsafeUnwrap();
-        expect(all).toHaveLength(1);
-        expect(all[0].text).toBe("Calendar: Standup (10:00 AM)");
-      });
-
-      it("should upsert tags with externalId", async () => {
-        const analysis = {
-          memories: [
-            {
-              date: "2024-06-15",
-              text: "To do: Buy milk",
-              tags: ["groceries"],
-              externalId: "tt-001",
-            },
-          ],
-          editMemories: [],
-          deleteMemories: [],
-        };
-
-        await memoryDomain.updateMemories(analysis, pluginConfig);
-        const first = (await memoryDomain.getAllMemories())._unsafeUnwrap();
-        expect(first[0].tags).toEqual(["groceries"]);
-
-        const updated = {
-          memories: [
-            {
-              date: "2024-06-15",
-              text: "To do: Buy milk",
-              tags: ["shopping"],
-              externalId: "tt-001",
-            },
-          ],
-          editMemories: [],
-          deleteMemories: [],
-        };
-        await memoryDomain.updateMemories(updated, pluginConfig);
-        const second = (await memoryDomain.getAllMemories())._unsafeUnwrap();
-        expect(second).toHaveLength(1);
-        expect(second[0].tags).toEqual(["shopping"]);
-      });
-
-      it("should deduplicate memories without externalId by source/date/text", async () => {
-        const analysis = {
-          memories: [{ date: "2024-06-15", text: "Weather: Sunny" }],
-          editMemories: [],
-          deleteMemories: [],
-        };
-
-        await memoryDomain.updateMemories(analysis, pluginConfig);
-        await memoryDomain.updateMemories(analysis, pluginConfig);
-
-        const all = (await memoryDomain.getAllMemories())._unsafeUnwrap();
-        expect(all).toHaveLength(1);
       });
     });
   });

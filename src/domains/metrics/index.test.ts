@@ -243,35 +243,6 @@ describe("Metrics Domain", () => {
     });
   });
 
-  describe("extractMetrics", () => {
-    it("extracts recordMetrics tag", () => {
-      const text = `Noted.\n<recordMetrics>[{"metric":"mood","value":8,"unit":"score"}]</recordMetrics>`;
-      const result = metrics.extractMetrics(text)._unsafeUnwrap();
-      expect(result.toRecord).toEqual([{ metric: "mood", value: 8, unit: "score" }]);
-      expect(result.toDelete).toEqual([]);
-    });
-
-    it("extracts deleteMetrics tag", () => {
-      const text = `Done.\n<deleteMetrics>[{"metric":"weight","date":"2024-06-15"}]</deleteMetrics>`;
-      const result = metrics.extractMetrics(text)._unsafeUnwrap();
-      expect(result.toRecord).toEqual([]);
-      expect(result.toDelete).toEqual([{ metric: "weight", date: "2024-06-15" }]);
-    });
-
-    it("extracts both tags from same response", () => {
-      const text = `Updated.\n<recordMetrics>[{"metric":"mood","value":7}]</recordMetrics>\n<deleteMetrics>[{"metric":"old_metric","date":"2024-06-15"}]</deleteMetrics>`;
-      const result = metrics.extractMetrics(text)._unsafeUnwrap();
-      expect(result.toRecord).toHaveLength(1);
-      expect(result.toDelete).toHaveLength(1);
-    });
-
-    it("returns empty arrays when no tags present", () => {
-      const result = metrics.extractMetrics("Just a normal response.")._unsafeUnwrap();
-      expect(result.toRecord).toEqual([]);
-      expect(result.toDelete).toEqual([]);
-    });
-  });
-
   describe("deleteMetrics", () => {
     it("reports deleted and not_found in input order", async () => {
       await metrics.record([
