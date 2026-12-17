@@ -134,7 +134,7 @@ describe("Memory Domain", () => {
       expect(result).toContain("[ID: 2] - Undated memory");
     });
 
-    it("should include tags as parentheticals", () => {
+    it("should include tags in brackets", () => {
       const { formatMemoriesForPrompt } = makeMemoryDomain({
         config: {} as AppConfig,
         db: {} as Database,
@@ -169,8 +169,8 @@ describe("Memory Domain", () => {
       ];
 
       const result = formatMemoriesForPrompt(memories);
-      expect(result).toContain("To do: Buy milk (groceries)");
-      expect(result).toContain("To do: Fix bug (Work, urgent)");
+      expect(result).toContain("To do: Buy milk [tags: groceries]");
+      expect(result).toContain("To do: Fix bug [tags: Work, urgent]");
     });
 
     it("should return fallback message when no memories", () => {

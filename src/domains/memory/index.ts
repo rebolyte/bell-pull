@@ -204,7 +204,7 @@ const getPromptMemories =
         .map((memories) => ({ memories, omitted: total - memories.length }));
     });
 
-const tagSuffix = (m: Memory) => (m.tags?.length ? ` (${m.tags.join(", ")})` : "");
+const tagSuffix = (m: Memory) => (m.tags?.length ? ` [tags: ${m.tags.join(", ")}]` : "");
 
 const formatMemoriesForPrompt = (memories: Memory[]) => {
   if (R.isEmpty(memories)) {

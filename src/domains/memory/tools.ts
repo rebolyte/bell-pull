@@ -60,7 +60,13 @@ const editInput = z.strictObject({
       z
         .strictObject({
           id: z.int().describe('Memory id, the n in "[ID: n]"'),
-          text: z.string().min(1).optional().describe("Replacement text for the whole memory"),
+          text: z
+            .string()
+            .min(1)
+            .optional()
+            .describe(
+              "Replacement text for the whole memory: text only, without the [ID] or [tags] markers",
+            ),
           date: memoryDate.describe(
             "New date (yyyy-MM-dd); null makes the memory undated; omit to leave the date unchanged",
           ),
