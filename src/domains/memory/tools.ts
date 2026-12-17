@@ -31,7 +31,7 @@ const searchInput = z
     query: z.string().min(1).optional().describe("Keywords to match against memory text and tags"),
     from: dateField.optional().describe("Earliest memory date, inclusive (yyyy-MM-dd)"),
     to: dateField.optional().describe("Latest memory date, inclusive (yyyy-MM-dd)"),
-    limit: z.int().min(1).max(50).optional().describe("Maximum results, default 20, at most 50"),
+    limit: z.int().optional().describe("Maximum results, default 20, at most 50"),
   })
   .refine((i) => i.query !== undefined || i.from !== undefined || i.to !== undefined, {
     message: "provide at least one of query, from, to",
@@ -93,7 +93,7 @@ export const memoryToolDescriptions = {
   edit_memories:
     'Change the text or date of existing memories. Call when the user corrects or updates something already stored. Use the id from "[ID: n]" in the memory list or a search_memories result; if the memory isn\'t listed, search first. Each edit needs text or date.',
   delete_memories:
-    'Permanently delete memories by id. Call when the user asks you to forget or remove something, or a stored memory is clearly obsolete. Use the ids from "[ID: n]" in the memory list or a search_memories result; if the memory isn\'t listed, search first.',
+    'Delete memories by id. Call only when the user asks you to forget or remove something. Use the ids from "[ID: n]" in the memory list or a search_memories result; if the memory isn\'t listed, search first.',
 };
 
 export const memoryTools = R.keys(memoryToolSchemas).map((name) =>
@@ -111,12 +111,13 @@ export type MemoryToolFns = Pick<
   | "formatMemoriesForPrompt"
 > & { log: Logger };
 
+export type MemoryToolDeps = MemoryToolFns & { ctx: ToolContext };
+
 const createLine = (m: { id: number; text: string; date: string | null }): string =>
   `saved #${m.id}: ${m.date ? `${m.date} ` : ""}${m.text}`;
 
 const executeMemoryTool =
-  (fns: MemoryToolFns) =>
-  (ctx: ToolContext) =>
+  ({ ctx, ...fns }: MemoryToolDeps) =>
   (call: ToolCall, action: MemoryToolAction): ResultAsync<Outcome, never> =>
     match(action)
       .with({ name: "search_memories" }, ({ input }) =>
@@ -212,5 +213,4 @@ const executeMemoryTool =
       )
       .exhaustive();
 
-export const runMemoryTool = (fns: MemoryToolFns) => (ctx: ToolContext) =>
-  runParsed(executeMemoryTool(fns)(ctx));
+export const runMemoryTool = (deps: MemoryToolDeps) => runParsed(executeMemoryTool(deps));

@@ -23,7 +23,7 @@ describe("memory tools", () => {
     c = ctx,
   ): Promise<Outcome> =>
     (
-      await runMemoryTool({ ...fns, ...override })(c)(parseMemoryCall(call(name, input)))
+      await runMemoryTool({ ...fns, ...override, ctx: c })(parseMemoryCall(call(name, input)))
     )._unsafeUnwrap();
 
   beforeAll(async () => {
@@ -250,6 +250,13 @@ describe("memory tools", () => {
       const o = await run("search_memories", { from: "2026-12-01", to: "2026-12-31" });
       expect(o.kind === "done" && o.summary).toContain("a");
       expect(o.kind === "done" && o.summary).not.toContain("- b");
+    });
+
+    it("limit above 50 is accepted and clamped", async () => {
+      await seed("alpha");
+      const o = await run("search_memories", { query: "alpha", limit: 100 });
+      expect(o).toMatchObject({ kind: "done" });
+      expect(o.kind === "done" && o.summary).toContain("alpha");
     });
 
     it("empty result", async () => {

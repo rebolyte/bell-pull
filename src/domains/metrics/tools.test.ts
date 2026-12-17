@@ -20,7 +20,7 @@ describe("metrics tools", () => {
     c = ctx,
   ): Promise<Outcome> =>
     (
-      await runMetricsTool({ ...fns, ...override })(c)(
+      await runMetricsTool({ ...fns, ...override, ctx: c })(
         parseMetricsCall({ id: "tu_1", name, input }),
       )
     )._unsafeUnwrap();

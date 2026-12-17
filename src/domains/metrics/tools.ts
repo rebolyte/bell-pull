@@ -69,9 +69,10 @@ export const parseMetricsCall = makeParser(metricsToolSchemas);
 
 export type MetricsToolFns = Pick<MetricsDomain, "record" | "deleteMetrics"> & { log: Logger };
 
+export type MetricsToolDeps = MetricsToolFns & { ctx: ToolContext };
+
 const executeMetricsTool =
-  (fns: MetricsToolFns) =>
-  (ctx: ToolContext) =>
+  ({ ctx, ...fns }: MetricsToolDeps) =>
   (call: ToolCall, action: MetricsToolAction): ResultAsync<Outcome, never> =>
     match(action)
       .with({ name: "record_metrics" }, ({ input }) => {
@@ -122,5 +123,4 @@ const executeMetricsTool =
       )
       .exhaustive();
 
-export const runMetricsTool = (fns: MetricsToolFns) => (ctx: ToolContext) =>
-  runParsed(executeMetricsTool(fns)(ctx));
+export const runMetricsTool = (deps: MetricsToolDeps) => runParsed(executeMetricsTool(deps));
