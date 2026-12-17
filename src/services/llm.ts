@@ -143,6 +143,11 @@ const generate =
 
 type Generate = ReturnType<typeof generate>;
 
+export const REFUSAL_MESSAGE = "I apologize, but I can't do that.";
+
+export const NO_RESPONSE_MESSAGE =
+  "I'm sorry, but I wasn't able to generate a response. Perhaps we could try again shortly?";
+
 const generateText =
   ({ generate, log }: { generate: Generate; log: Logger }) =>
   (params: {
@@ -152,12 +157,12 @@ const generateText =
   }): ResultAsync<string, AppError> =>
     generate(params).map((reply) => {
       if (reply.stopReason === "refusal") {
-        return "I apologize, but I can't do that.";
+        return REFUSAL_MESSAGE;
       }
 
       if (R.isEmpty(reply.text)) {
         log.warn`LLM returned no text ${{ content: reply.content }}`;
-        return "I'm sorry, but I wasn't able to generate a response. Perhaps we could try again shortly?";
+        return NO_RESPONSE_MESSAGE;
       }
 
       return reply.text;

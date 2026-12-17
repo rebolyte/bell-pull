@@ -49,5 +49,8 @@ export const configSchema = z.object({
 
 export type TelegramConfig = z.infer<typeof configSchema>;
 
-export const resolvePrompts = (pc: PluginConfig<TelegramConfig> | null): TelegramPrompts =>
+export const resolveConfig = (pc: PluginConfig<TelegramConfig> | null): TelegramConfig =>
   pc?.config ?? configSchema.parse({});
+
+export const resolvePrompts = (pc: PluginConfig<TelegramConfig> | null): TelegramPrompts =>
+  resolveConfig(pc);

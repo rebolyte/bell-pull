@@ -8,6 +8,7 @@ import {
   type LLMService,
 } from "./llm.ts";
 import type Anthropic from "@anthropic-ai/sdk";
+import type { Logger } from "./logger.ts";
 import { testConfig } from "../../tests/fixtures/config.ts";
 import {
   createMockAnthropic,
@@ -150,6 +151,22 @@ describe("LLM", () => {
       const response = makeMessageResponse("no", { stop_reason: "refusal" });
       const { result } = run({ responses: [response] });
       expect((await result)._unsafeUnwrap()).toBe("I apologize, but I can't do that.");
+    });
+
+    it("logs one warn and one info on refusal", async () => {
+      const calls: string[] = [];
+      const log = {
+        warn: () => calls.push("warn"),
+        info: () => calls.push("info"),
+        error: () => calls.push("error"),
+        debug: () => calls.push("debug"),
+      } as unknown as Logger;
+      const mockAnthropic = createMockAnthropic({
+        responses: [makeMessageResponse([], { stop_reason: "refusal" })],
+      });
+      const llm = makeLlmService(testConfig, log, { anthropic: mockAnthropic.client });
+      await llm.generateText({ messages: user });
+      expect(calls.toSorted()).toEqual(["info", "warn"]);
     });
 
     it("errors without calling API when last message is assistant", async () => {

@@ -6,18 +6,20 @@ import {
 } from "grammy";
 import { DateTime } from "luxon";
 import { ResultAsync } from "neverthrow";
+import * as R from "remeda";
 import type { Deps, Plugin } from "../../types/index.ts";
 
-import { MEMORY_TAGS } from "../../domains/memory/index.ts";
-import { METRIC_TAGS } from "../../domains/metrics/index.ts";
+import { memoryTools } from "../../domains/memory/tools.ts";
+import { metricsTools } from "../../domains/metrics/tools.ts";
+import { NO_RESPONSE_MESSAGE, REFUSAL_MESSAGE } from "../../services/llm.ts";
 import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
-import { configSchema, resolvePrompts, type TelegramConfig } from "./schema.ts";
+import { configSchema, resolveConfig, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, makeBot, sendAndStoreMessage } from "./lib.ts";
-import { stripTags } from "../../utils/string.ts";
+import { makeFooter } from "./footer.ts";
+import { makeRunCall } from "./run-call.ts";
+import { runToolLoop } from "./tool-loop.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
-
-const stripAllTags = stripTags([...MEMORY_TAGS, ...METRIC_TAGS]);
 
 export type BotDeps = Deps<
   "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
@@ -98,67 +100,67 @@ export const handleMessage = async (
       message: msgCtx.messageText,
       isBot: false,
     })
-    .andThen(() =>
-      ResultAsync.combine([
-        memory.getAllMemories(),
+    .andThen(() => plugins.getConfig("telegram", configSchema))
+    .andThen((telegramConfig) => {
+      const settings = resolveConfig(telegramConfig);
+      const today = DateTime.now().setZone(config.TIMEZONE);
+      const todayStr = today.toFormat("yyyy-MM-dd");
+
+      return ResultAsync.combine([
+        memory.getPromptMemories({
+          inlineThreshold: settings.memoryInlineThreshold,
+          daysBack: settings.memoryDaysBack,
+          daysAhead: settings.memoryDaysAhead,
+          recentUndated: settings.memoryRecentUndated,
+          today,
+        }),
         // Retrieve chat history for this chat, which now includes the current message we just stored.
         // by default, we'll get the last 50 messages
         messagesDomain.getChatHistory({ chatId: msgCtx.chatId }),
-        plugins.getConfig("telegram", configSchema),
         metrics.topMetrics({ source: "telegram" }),
-      ]),
-    )
-    .andTee(([_memories, _history]) => {
-      // log.debug`memories: ${{ memories }}`;
-    })
-    .andThen(([memories, history, telegramPluginConfig, topMetricsSummary]) => {
-      const prompts = resolvePrompts(telegramPluginConfig);
-      const formattedMemories = memory.formatMemoriesForPrompt(memories);
-      const todayStr = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
-      const metricsSection = metrics.formatTopMetricsForPrompt(topMetricsSummary);
-      const systemPrompt =
-        memories.length < 25
-          ? `${makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection)}\n\n${makeIntakePrompt(
-              prompts,
-            )}`
-          : makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection);
+      ]).andThen(([{ memories, omitted }, history, topMetricsSummary]) => {
+        const formattedMemories = [
+          memory.formatMemoriesForPrompt(memories),
+          omitted > 0
+            ? `${omitted} more memories are stored but not listed here. Use search_memories to find them.`
+            : null,
+        ]
+          .filter(R.isNonNullish)
+          .join("\n\n");
+        const metricsSection = metrics.formatTopMetricsForPrompt(topMetricsSummary);
+        const basePrompt = makeSystemPrompt(settings, formattedMemories, todayStr, metricsSection);
+        const systemPrompt =
+          memories.length + omitted < 25
+            ? `${basePrompt}\n\n${makeIntakePrompt(settings)}`
+            : basePrompt;
 
-      return llm.generateText({
-        messages: messagesDomain.mapToLLM(history),
-        systemPrompt,
+        const run = runToolLoop({
+          generate: llm.generate,
+          log,
+          runCall: makeRunCall({
+            memory,
+            metrics,
+            log,
+            ctx: { today: todayStr, pluginConfig: telegramConfig ?? undefined },
+          }),
+        });
+
+        return run({
+          systemPrompt,
+          messages: messagesDomain.mapToLLM(history),
+          tools: [...memoryTools, ...metricsTools],
+        });
       });
     })
-    .andThen((llmResponse) =>
-      // extractMemories returns a Result; we convert to Async to keep chain consistent
-      memory.extractMemories(llmResponse).asyncAndThen((memAnalysis) =>
-        metrics.extractMetrics(llmResponse).asyncAndThen((metricAnalysis) => {
-          // strip all domain tags in one pass from the raw LLM response
-          const response =
-            config.LOG_LEVEL === "debug"
-              ? llmResponse
-              : stripAllTags(llmResponse).replace(/\n{3,}/g, "\n\n");
-
-          return plugins.getConfig("telegram").andThen((telegramConfig) => {
-            const pluginConfig = telegramConfig ?? undefined;
-            const todayStr = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
-            const toRecord = metricAnalysis.toRecord.map((e) => ({
-              ...e,
-              date: e.date ?? todayStr,
-              source: pluginConfig?.pluginName ?? "conversation",
-              sourcePluginId: pluginConfig?.id,
-            }));
-
-            return memory
-              .updateMemories(memAnalysis, pluginConfig)
-              .andThen(() => metrics.record(toRecord))
-              .andThen(() => metrics.deleteMetrics(metricAnalysis.toDelete))
-              .map(() => response);
-          });
-        }),
-      ),
-    )
-    .andThen((response) =>
-      sendAndStoreMessage({ msgCtx, content: response, messagesDomain, config, retry }),
+    .andThen(({ text, rounds, ended }) =>
+      sendAndStoreMessage({
+        msgCtx,
+        content: text ?? (ended === "refusal" ? REFUSAL_MESSAGE : NO_RESPONSE_MESSAGE),
+        footer: makeFooter({ rounds, ended, debug: config.LOG_LEVEL === "debug" }) ?? undefined,
+        messagesDomain,
+        config,
+        retry,
+      }),
     );
 
   result.match(

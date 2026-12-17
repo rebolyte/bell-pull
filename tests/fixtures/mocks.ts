@@ -7,7 +7,7 @@ type StreamResponse = { finalMessage: () => Promise<MessageResponse> };
 type ContentBlock = Anthropic.Messages.ContentBlock;
 
 export type MockAnthropicOptions = {
-  responses?: Array<string | MessageResponse>;
+  responses?: Array<string | MessageResponse | Error>;
   failWith?: Error;
 };
 
@@ -80,7 +80,9 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
     const next = responses[callIndex++] ?? responses.at(-1)!;
     return {
       finalMessage: () =>
-        Promise.resolve(typeof next === "string" ? makeMessageResponse(next) : next),
+        next instanceof Error
+          ? Promise.reject(next)
+          : Promise.resolve(typeof next === "string" ? makeMessageResponse(next) : next),
     };
   };
 
