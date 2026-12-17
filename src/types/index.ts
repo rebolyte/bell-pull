@@ -44,6 +44,7 @@ export type CronJobRunContext = { name: string; schedule: string };
 export type CronJob<D = Container> = {
   name: string;
   schedule: string; // e.g., "0 9 * * *"
+  fields?: string[]; // config field keys that belong to this cron job
   run: (deps: D, job: CronJobRunContext) => ResultAsync<Record<string, unknown> | null, AppError>;
 };
 

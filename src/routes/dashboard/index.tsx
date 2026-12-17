@@ -21,7 +21,6 @@ const getPluginsList = async (container: Container, plugins: Plugin[]): Promise<
       name: plugin.name,
       displayName: plugin.displayName ?? plugin.name,
       hasOAuth: !!plugin.oauth,
-      enabled: stored?.enabled ?? false,
       configured: !!stored,
       fields,
       jsonSchema: null,

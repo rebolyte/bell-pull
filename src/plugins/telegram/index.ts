@@ -183,6 +183,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   cronJobs: (config) => [
     {
       name: "telegram-send-daily-briefing",
+      fields: ["briefingPrompt"],
       schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
       run: (container, _job) => {
         const bot = makeBot({ config: container.config });

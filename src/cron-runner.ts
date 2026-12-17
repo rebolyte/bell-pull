@@ -76,19 +76,30 @@ export const registerPluginCrons = async (
   const { log } = container;
 
   container.log.info(`Registering cron jobs for plugin`, { name: plugin.name });
-  const config = await container.plugins.getConfig(plugin.name).match(
-    (pc) => (pc?.config ?? {}) as Record<string, unknown>,
-    () => ({}) as Record<string, unknown>,
-  );
-
-  let jobs: CronJob[];
-  if (typeof plugin.cronJobs === "function") {
-    jobs = plugin.cronJobs(config);
-  } else {
-    jobs = plugin.cronJobs ?? [];
+  const result = await container.plugins.getConfig<Record<string, unknown>>(plugin.name);
+  if (result.isErr()) {
+    log.error("Failed to read cron settings", { plugin: plugin.name, error: result.error });
+    return;
   }
+  const config = result.value?.config ?? {};
+  const jobs =
+    typeof plugin.cronJobs === "function" ? plugin.cronJobs(config) : (plugin.cronJobs ?? []);
+
+  const destroyTask = (name: string) => {
+    cron.getTasks().forEach((task) => {
+      if (task.name === name) {
+        log.info(`Destroying disabled cron task: ${task.name}`);
+        task.destroy();
+      }
+    });
+  };
 
   jobs.forEach((job) => {
+    const enabledKey = `${job.name}-enabled`;
+    if (config[enabledKey] === false) {
+      destroyTask(job.name);
+      return;
+    }
     const scheduleKey = `${job.name}-schedule`;
     if (!(scheduleKey in config)) {
       log.warn(`cron: no "${scheduleKey}" in config, using fallback "${job.schedule}"`, {

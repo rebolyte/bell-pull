@@ -9,6 +9,9 @@
     "url": "https://github.com/rebolyte/bell-pull"
   },
   "type": "module",
+  "exports": {
+    "./plugin-sdk": "./src/plugin-sdk.ts"
+  },
   "scripts": {
     "prepare": "sh scripts/install-hooks.sh"
   },
