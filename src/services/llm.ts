@@ -62,15 +62,37 @@ export const estimateCost = (
   return `$${cost.toFixed(4)}`;
 };
 
-export const generateText =
+export type ToolCall = { id: string; name: string; input: unknown };
+
+export type LLMReply = {
+  text: string;
+  toolCalls: ToolCall[];
+  stopReason: Anthropic.StopReason | null;
+  content: Anthropic.ContentBlock[];
+};
+
+export const toReply = (message: Anthropic.Message): LLMReply => ({
+  text: message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join(""),
+  toolCalls: message.content.flatMap((block) =>
+    block.type === "tool_use" ? [{ id: block.id, name: block.name, input: block.input }] : [],
+  ),
+  stopReason: message.stop_reason,
+  content: message.content,
+});
+
+export const generate =
   ({ config, anthropic, log, systemPrompt }: LlmDeps) =>
   ({
     messages,
     systemPrompt: systemPromptOverride,
+    tools,
+    toolChoice,
   }: {
     messages: LLMMessageParam[];
     systemPrompt?: string;
-  }): ResultAsync<string, AppError> => {
+    tools?: Anthropic.Tool[];
+    toolChoice?: Anthropic.ToolChoice;
+  }): ResultAsync<LLMReply, AppError> => {
     if (!R.isEmpty(messages) && messages.at(-1)?.role === "assistant") {
       return errAsync(
         appError("llm", "Last message is from assistant; prefill is not supported by this model"),
@@ -87,13 +109,14 @@ export const generateText =
           ...(systemPromptOverride || systemPrompt
             ? { system: systemPromptOverride || systemPrompt }
             : {}),
+          ...(tools ? { tools } : {}),
+          ...(toolChoice ? { tool_choice: toolChoice } : {}),
         })
         .finalMessage(),
       llmError("Claude API call failed"),
     ).map((response) => {
       if (response.stop_reason === "refusal") {
-        log.warn`LLM refused to generate text ${{ stop_details: response.stop_details }}`;
-        return "I apologize, but I can't do that.";
+        log.warn`LLM refused to generate ${{ stop_details: response.stop_details }}`;
       }
 
       log.info`usage: ${{
@@ -101,18 +124,25 @@ export const generateText =
         cost: estimateCost(config.ANTHROPIC_MODEL, response.usage),
       }}`;
 
-      const text = response.content
-        .flatMap((block) => (block.type === "text" ? [block.text] : []))
-        .join("");
+      return toReply(response);
+    });
+  };
 
-      if (R.isEmpty(text)) {
-        log.warn`LLM returned no text ${{ response }}`;
+export const generateText =
+  (deps: LlmDeps) =>
+  (params: { messages: LLMMessageParam[]; systemPrompt?: string }): ResultAsync<string, AppError> =>
+    generate(deps)(params).map((reply) => {
+      if (reply.stopReason === "refusal") {
+        return "I apologize, but I can't do that.";
+      }
+
+      if (R.isEmpty(reply.text)) {
+        deps.log.warn`LLM returned no text ${{ content: reply.content }}`;
         return "I'm sorry, but I wasn't able to generate a response. Perhaps we could try again shortly?";
       }
 
-      return text;
+      return reply.text;
     });
-  };
 
 export const makeLlmService = (
   config: AppConfig,
@@ -127,6 +157,7 @@ export const makeLlmService = (
   };
 
   return {
+    generate: generate(deps),
     generateText: generateText(deps),
   };
 };

@@ -33,6 +33,24 @@ export const makeTextBlock = (text: string): ContentBlock => ({
   citations: null,
 });
 
+export const makeToolUseBlock = (
+  name: string,
+  input: unknown,
+  id = `toolu_${name}`,
+): ContentBlock => ({
+  type: "tool_use",
+  id,
+  name,
+  input,
+  caller: { type: "direct" },
+});
+
+export const makeThinkingBlock = (thinking = "", signature = "sig"): ContentBlock => ({
+  type: "thinking",
+  thinking,
+  signature,
+});
+
 export const makeMessageResponse = (
   content: string | ContentBlock[],
   overrides: Partial<MessageResponse> = {},
