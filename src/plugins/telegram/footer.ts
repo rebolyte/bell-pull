@@ -1,6 +1,5 @@
 import * as R from "remeda";
 import type { Outcome } from "../../domains/tools.ts";
-import type { LoopResult } from "./tool-loop.ts";
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -22,17 +21,16 @@ const countChanged = (rounds: Outcome[][]): number =>
 
 export const makeFooter = ({
   rounds,
-  ended,
+  replied,
   debug,
 }: {
   rounds: Outcome[][];
-  ended: LoopResult["ended"];
+  replied: boolean;
   debug: boolean;
 }): string | null => {
   const changed = countChanged(rounds);
   const failed = countFailures(rounds);
-  const show =
-    failed > 0 || (ended !== "reply" && changed > 0) || (debug && (changed > 0 || failed > 0));
+  const show = failed > 0 || (!replied && changed > 0) || (debug && (changed > 0 || failed > 0));
   if (!show) return null;
   return [
     changed > 0 ? `${plural(changed, "change")} saved` : null,

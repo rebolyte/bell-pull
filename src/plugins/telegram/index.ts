@@ -122,7 +122,7 @@ export const handleMessage = async (
         const formattedMemories = [
           memory.formatMemoriesForPrompt(memories),
           omitted > 0
-            ? `${omitted} more memories are stored but not listed here. Use search_memories to find them.`
+            ? `Stored but not listed here: ${omitted}. Use search_memories to find them.`
             : null,
         ]
           .filter(R.isNonNullish)
@@ -156,7 +156,9 @@ export const handleMessage = async (
       sendAndStoreMessage({
         msgCtx,
         content: text ?? (ended === "refusal" ? REFUSAL_MESSAGE : NO_RESPONSE_MESSAGE),
-        footer: makeFooter({ rounds, ended, debug: config.LOG_LEVEL === "debug" }) ?? undefined,
+        footer:
+          makeFooter({ rounds, replied: text !== null, debug: config.LOG_LEVEL === "debug" }) ??
+          undefined,
         messagesDomain,
         config,
         retry,

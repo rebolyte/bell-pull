@@ -17,8 +17,8 @@ const failedOutcome = (name: string, failed = 1): Outcome => ({
   failed,
 });
 
-const footer = (rounds: Outcome[][], ended: "reply" | "error" = "reply", debug = false) =>
-  makeFooter({ rounds, ended, debug });
+const footer = (rounds: Outcome[][], replied = true, debug = false) =>
+  makeFooter({ rounds, replied, debug });
 
 describe("makeFooter", () => {
   it("is null for a clean reply", () => {
@@ -31,7 +31,7 @@ describe("makeFooter", () => {
   });
 
   it("uses singular and omits zero parts", () => {
-    expect(footer([[done("a", 1)]], "error")).toBe("1 change saved");
+    expect(footer([[done("a", 1)]], false)).toBe("1 change saved");
     expect(footer([[failedOutcome("a", 3)]])).toBe("3 failed");
   });
 
@@ -44,13 +44,13 @@ describe("makeFooter", () => {
     expect(footer([[failedOutcome("a")], [done("a", 1, 1)]])).toBe("1 change saved, 2 failed");
   });
 
-  it("shows saved changes when the loop did not end in a reply", () => {
-    expect(footer([[done("a", 2)]], "error")).toBe("2 changes saved");
-    expect(footer([[done("a", 0)]], "error")).toBeNull();
+  it("shows saved changes when the user does not get the model's reply", () => {
+    expect(footer([[done("a", 2)]], false)).toBe("2 changes saved");
+    expect(footer([[done("a", 0)]], false)).toBeNull();
   });
 
   it("shows nonzero counts in debug", () => {
-    expect(footer([[done("a", 2)]], "reply", true)).toBe("2 changes saved");
-    expect(footer([[done("a", 0)]], "reply", true)).toBeNull();
+    expect(footer([[done("a", 2)]], true, true)).toBe("2 changes saved");
+    expect(footer([[done("a", 0)]], true, true)).toBeNull();
   });
 });

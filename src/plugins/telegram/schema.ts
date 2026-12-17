@@ -18,7 +18,7 @@ export const configSchema = z.object({
   ),
   systemPrompt: textarea(
     z.string().default(DEFAULT_SYSTEM_PROMPT),
-    "Variables: {{memories}}, {{date}}",
+    "Variables: {{memories}}, {{topMetrics}}, {{date}}",
   ),
   intakePrompt: textarea(
     z.string().default(DEFAULT_INTAKE_PROMPT),

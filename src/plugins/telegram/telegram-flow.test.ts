@@ -425,7 +425,7 @@ describe("Telegram Message Flow", () => {
 
         expect(argsOf(h, 0).system).not.toContain("Dr Who");
         expect(argsOf(h, 0).system).toContain(
-          "1 more memories are stored but not listed here. Use search_memories to find them.",
+          "Stored but not listed here: 1. Use search_memories to find them.",
         );
         expect(JSON.stringify(argsOf(h, 1).messages)).toContain("[ID: 7]");
         expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(3);
@@ -451,6 +451,27 @@ describe("Telegram Message Flow", () => {
         await handleMessage(h.createCtx({ text: "I like tea" }), h.deps);
 
         expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Noted, sir." }]);
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("shows the footer when a save is followed by an empty reply", async () => {
+      const h = await createTestHarness({
+        anthropic: {
+          responses: [
+            toolTurn([["create_memories", { memories: [{ text: "Tea" }] }]]),
+            makeMessageResponse([]),
+          ],
+        },
+      });
+
+      try {
+        await handleMessage(h.createCtx({ text: "I like tea" }), h.deps);
+
+        expect(h.mockApi.sent).toEqual([
+          { chatId: "123", text: `${NO_RESPONSE_MESSAGE}\n\n_1 change saved_` },
+        ]);
       } finally {
         await h.cleanup();
       }
@@ -763,7 +784,7 @@ describe("Telegram Message Flow", () => {
         await handleMessage(h.createCtx({ text: "Hi" }), h.deps);
 
         const system = argsOf(h, 0).system as string;
-        expect(system).toContain("25 more memories are stored");
+        expect(system).toContain("Stored but not listed here: 25");
         expect(system.toLowerCase()).not.toContain("intake interview");
       } finally {
         await h.cleanup();
