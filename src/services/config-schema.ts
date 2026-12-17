@@ -14,6 +14,9 @@ export const hidden = <T extends z.ZodTypeAny>(schema: T): T =>
 export const textarea = <T extends z.ZodTypeAny>(schema: T, description?: string): T =>
   schema.describe(`field:textarea${description ? `\n${description}` : ""}`) as T;
 
+export const number = <T extends z.ZodTypeAny>(schema: T, description: string): T =>
+  schema.describe(`field:number\n${description}`) as T;
+
 export type FieldType =
   | "text"
   | "secret"
@@ -54,6 +57,7 @@ const getFieldType = (prop: JsonSchemaProperty): FieldType => {
   if (desc.includes("field:managed")) return "managed";
   if (desc.includes("field:hidden")) return "hidden";
   if (desc.includes("field:textarea")) return "textarea";
+  if (desc.includes("field:number")) return "number";
 
   if (prop.type === "boolean") return "boolean";
   if (prop.type === "number" || prop.type === "integer") return "number";

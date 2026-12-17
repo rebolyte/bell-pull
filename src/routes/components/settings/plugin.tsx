@@ -136,6 +136,7 @@ const ConfigField = ({ field, value }: ConfigFieldProps) => (
           placeholder={String(field.defaultValue ?? "")}
         />
       )}
+      {field.description && <p class="field-description">{field.description}</p>}
     </div>
   </div>
 );

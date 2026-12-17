@@ -482,11 +482,15 @@ const removeStaleMemories =
   };
 
 export const makeMemoryDomain = (deps: MemoryDeps) => {
-  const writes = bindDeps(deps, { createMemories, editMemories, deleteMemories });
+  const writes = bindDeps(deps, {
+    createMemories,
+    editMemories,
+    deleteMemories,
+    removeStaleMemories,
+  });
   const reads = bindDeps(deps, {
     getAllMemories,
     getRelevantMemories,
-    removeStaleMemories,
     searchMemories,
   });
   return {
@@ -500,5 +504,5 @@ export const makeMemoryDomain = (deps: MemoryDeps) => {
   };
 };
 
-export { extractMemories, toFtsQuery };
+export { extractMemories };
 export type MemoryDomain = ReturnType<typeof makeMemoryDomain>;

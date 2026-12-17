@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { cron, textarea } from "../../services/config-schema.ts";
+import { cron, number, textarea } from "../../services/config-schema.ts";
 import type { PluginConfig } from "../../domains/plugins/index.ts";
 import {
   DEFAULT_APOLOGY,
@@ -29,10 +29,22 @@ export const configSchema = z.object({
     "Variables: {{memories}}, {{weekdays}}, {{today}}",
   ),
   apology: textarea(z.string().default(DEFAULT_APOLOGY), "Variables: none (static message)"),
-  memoryInlineThreshold: z.number().int().min(0).default(200),
-  memoryDaysBack: z.number().int().min(0).default(7),
-  memoryDaysAhead: z.number().int().min(0).default(14),
-  memoryRecentUndated: z.number().int().min(0).default(50),
+  memoryInlineThreshold: number(
+    z.number().int().min(0).default(200),
+    "Below this many memories, all are included in chat; at or above it, only the ones selected by the settings below",
+  ),
+  memoryDaysBack: number(
+    z.number().int().min(0).default(7),
+    "Days of past dated memories to include",
+  ),
+  memoryDaysAhead: number(
+    z.number().int().min(0).default(14),
+    "Days of upcoming dated memories to include",
+  ),
+  memoryRecentUndated: number(
+    z.number().int().min(0).default(50),
+    "How many recently changed undated memories to include",
+  ),
 });
 
 export type TelegramConfig = z.infer<typeof configSchema>;

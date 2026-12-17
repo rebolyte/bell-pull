@@ -25,7 +25,7 @@ export async function up(db: Kysely<any>): Promise<void> {
       END
     `.execute(trx);
 
-    // OF text, tags: memories_last_modified runs a nested UPDATE that must not touch the index
+    // OF text, tags: skip redundant reindexing when only other columns change (memories_last_modified updates every edit)
     await sql`
       CREATE TRIGGER memories_fts_update
       AFTER UPDATE OF text, tags ON memories

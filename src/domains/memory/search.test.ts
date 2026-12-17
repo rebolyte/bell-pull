@@ -7,10 +7,20 @@ import { useHarness } from "../../utils/harness.ts";
 import { createDatabase } from "../../services/database.ts";
 import type { AppConfig } from "../../services/config.ts";
 import { silentLogger } from "../../../tests/fixtures/mocks.ts";
+import type { PluginConfig } from "../plugins/index.ts";
 import { makeMemoryDomain, type MemoryDomain } from "./index.ts";
 
 const MIGRATION_5 = "0005_memories_trigger_and_cron_log";
 const MIGRATION_6 = "0006_memories_fts";
+
+const pluginConfig: PluginConfig = {
+  id: 1,
+  pluginName: "p",
+  config: {},
+  enabled: true,
+  createdAt: "2024-01-01",
+  lastModified: "2024-01-01",
+};
 
 describe("memory search", () => {
   const harness = useHarness();
@@ -93,15 +103,15 @@ describe("memory search", () => {
     });
 
     it("reindexes on tag upsert and delete", async () => {
-      await memory.createMemories([{ text: "Standup", externalId: "e1", tags: ["work"] }], {
-        pluginName: "p",
-        id: 1,
-      } as never);
+      await memory.createMemories(
+        [{ text: "Standup", externalId: "e1", tags: ["work"] }],
+        pluginConfig,
+      );
       expect(await ftsIds("work")).toHaveLength(1);
-      await memory.createMemories([{ text: "Standup", externalId: "e1", tags: ["office"] }], {
-        pluginName: "p",
-        id: 1,
-      } as never);
+      await memory.createMemories(
+        [{ text: "Standup", externalId: "e1", tags: ["office"] }],
+        pluginConfig,
+      );
       expect(await ftsIds("work")).toEqual([]);
       expect(await ftsIds("office")).toHaveLength(1);
       await integrity();
