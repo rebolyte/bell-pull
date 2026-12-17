@@ -68,4 +68,37 @@ describe("Messages Domain", () => {
       expect(history.length).toBe(0);
     });
   });
+
+  describe("mapToLLM", () => {
+    const msg = (message: string, isBot: boolean) =>
+      ({ senderName: "Jo", message, isBot }) as Parameters<MessagesDomain["mapToLLM"]>[0][number];
+
+    it("prepends a user message when history starts with the bot", () => {
+      expect(messagesDomain.mapToLLM([msg("welcome", true), msg("hi", false)])).toEqual([
+        { role: "user", content: "[Conversation continues]" },
+        { role: "assistant", content: "welcome" },
+        { role: "user", content: "Jo says: hi" },
+      ]);
+    });
+
+    it("leaves history that starts with the user", () => {
+      expect(messagesDomain.mapToLLM([msg("hi", false), msg("hello", true)])).toEqual([
+        { role: "user", content: "Jo says: hi" },
+        { role: "assistant", content: "hello" },
+        { role: "user", content: "[Please continue]" },
+      ]);
+    });
+
+    it("handles only a bot message", () => {
+      expect(messagesDomain.mapToLLM([msg("welcome", true)])).toEqual([
+        { role: "user", content: "[Conversation continues]" },
+        { role: "assistant", content: "welcome" },
+        { role: "user", content: "[Please continue]" },
+      ]);
+    });
+
+    it("keeps empty history empty", () => {
+      expect(messagesDomain.mapToLLM([])).toEqual([]);
+    });
+  });
 });
