@@ -14,7 +14,7 @@ import { metricsTools } from "../../domains/metrics/tools.ts";
 import { NO_RESPONSE_MESSAGE, REFUSAL_MESSAGE } from "../../services/llm.ts";
 import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
 import { configSchema, resolveConfig, type TelegramConfig } from "./schema.ts";
-import { extractContext, handleBotError, makeBot, sendAndStoreMessage } from "./lib.ts";
+import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
 import { makeFooter } from "./footer.ts";
 import { makeRunCall } from "./run-call.ts";
 import { runToolLoop } from "./tool-loop.ts";
@@ -175,6 +175,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   init: (apps, container) => {
     const bot = makeBot({ config: container.config });
 
+    bot.use(onlyChat({ chatId: container.config.TELEGRAM_CHAT_ID, log: container.log }));
     bot.command("start", (ctx) => handleStartCommand(ctx, container));
     bot.command("help", (ctx) => handleHelpCommand(ctx, container));
     bot.on("message", (ctx) => handleMessage(ctx, container));
