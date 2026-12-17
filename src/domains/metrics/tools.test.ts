@@ -89,6 +89,26 @@ describe("metrics tools", () => {
       ]);
     });
 
+    it("keeps the last entry per metric and date", async () => {
+      const o = await run("record_metrics", {
+        metrics: [
+          { metric: "mood", value: 3 },
+          { metric: "energy", value: 6 },
+          { metric: "mood", value: 9, date: "2026-12-16" },
+        ],
+      });
+      expect(o).toMatchObject({
+        kind: "done",
+        summary: "recorded energy 2026-12-16: 6\nrecorded mood 2026-12-16: 9",
+        changed: 2,
+      });
+      const saved = await rows();
+      expect(saved.map((r) => [r.metric, r.value])).toEqual([
+        ["energy", 6],
+        ["mood", 9],
+      ]);
+    });
+
     it("uses given date and pluginConfig source", async () => {
       await run(
         "record_metrics",
@@ -135,6 +155,17 @@ describe("metrics tools", () => {
         failed: 1,
       });
       expect(await rows()).toEqual([]);
+    });
+
+    it("duplicate entries are reported once", async () => {
+      await run("record_metrics", { metrics: [{ metric: "mood", value: 8 }] });
+      const o = await run("delete_metrics", {
+        metrics: [
+          { metric: "mood", date: "2026-12-16" },
+          { metric: "mood", date: "2026-12-16" },
+        ],
+      });
+      expect(o).toMatchObject({ kind: "done", summary: "deleted mood 2026-12-16", changed: 1 });
     });
 
     it("all not found is failed", async () => {

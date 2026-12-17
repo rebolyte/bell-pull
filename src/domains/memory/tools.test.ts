@@ -207,6 +207,17 @@ describe("memory tools", () => {
       });
     });
 
+    it("duplicate ids are reported once", async () => {
+      const [m] = await seed("a");
+      const o = await run("delete_memories", { ids: [m!.id, m!.id] });
+      expect(o).toMatchObject({
+        kind: "done",
+        summary: `deleted #${m!.id}`,
+        changed: 1,
+        failed: 0,
+      });
+    });
+
     it("all not found is failed", async () => {
       expect(await run("delete_memories", { ids: [999] })).toMatchObject({
         kind: "failed",

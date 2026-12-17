@@ -442,6 +442,17 @@ describe("Memory Domain", () => {
         expect(second.skipped).toEqual([memory]);
       });
 
+      it("skips repeated dated memory with null source", async () => {
+        const memory = { text: "Dentist", date: "2024-06-15" };
+        await memoryDomain.createMemories([memory]);
+        const second = (await memoryDomain.createMemories([memory]))._unsafeUnwrap();
+
+        expect(second.saved).toEqual([]);
+        expect(second.skipped).toEqual([memory]);
+        const rows = await harness.db.selectFrom("memories").selectAll().execute();
+        expect(rows).toHaveLength(1);
+      });
+
       it("saves undated memory with same text from a different source", async () => {
         const memory = { text: "likes oat milk" };
         await memoryDomain.createMemories([memory], pluginConfig);

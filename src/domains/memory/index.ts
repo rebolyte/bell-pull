@@ -329,18 +329,17 @@ const createMemories =
     const { firsts: withoutExtId, repeats } = splitInBatchRepeats(allWithoutExtId);
     const source = pluginConfig?.pluginName ?? null;
 
-    const findExistingUndated = (): Promise<Set<string>> => {
-      const texts = withoutExtId.filter((m) => !m.date).map((m) => m.text);
+    const findExisting = (): Promise<Set<string>> => {
+      const texts = withoutExtId.map((m) => m.text);
       if (R.isEmpty(texts)) return Promise.resolve(new Set());
       return db
         .selectFrom("memories")
-        .select("text")
+        .select(["text", "date"])
         .where("source", source === null ? "is" : "=", source)
-        .where("date", "is", null)
         .where("externalId", "is", null)
         .where("text", "in", texts)
         .execute()
-        .then((rows) => new Set(rows.map((r) => r.text)));
+        .then((rows) => new Set(rows.map((r) => dedupeKey(r.date, r.text))));
     };
 
     const upsertWithExtId = (): Promise<SavedMemory[]> =>
@@ -378,10 +377,9 @@ const createMemories =
 
     return ResultAsync.fromPromise(
       upsertWithExtId().then(async (upserted) => {
-        const existingUndated = await findExistingUndated();
-        const [alreadyStored, toInsert] = R.partition(
-          withoutExtId,
-          (m) => !m.date && existingUndated.has(m.text),
+        const existing = await findExisting();
+        const [alreadyStored, toInsert] = R.partition(withoutExtId, (m) =>
+          existing.has(dedupeKey(m.date, m.text)),
         );
         const inserted = await insertWithoutExtId(toInsert);
         return {

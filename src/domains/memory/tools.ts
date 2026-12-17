@@ -193,9 +193,10 @@ const executeMemoryTool =
             ),
           ),
       )
-      .with({ name: "delete_memories" }, ({ input }) =>
-        fns
-          .deleteMemories(input.ids)
+      .with({ name: "delete_memories" }, ({ input }) => {
+        const ids = R.unique(input.ids);
+        return fns
+          .deleteMemories(ids)
           .map((results) =>
             settle(
               call,
@@ -207,10 +208,8 @@ const executeMemoryTool =
               ),
             ),
           )
-          .orElse(
-            recoverDbError(fns.log, call, input.ids.length, "database error, nothing was deleted"),
-          ),
-      )
+          .orElse(recoverDbError(fns.log, call, ids.length, "database error, nothing was deleted"));
+      })
       .exhaustive();
 
 export const runMemoryTool = (deps: MemoryToolDeps) => runParsed(executeMemoryTool(deps));

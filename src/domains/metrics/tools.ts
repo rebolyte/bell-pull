@@ -76,12 +76,17 @@ const executeMetricsTool =
   (call: ToolCall, action: MetricsToolAction): ResultAsync<Outcome, never> =>
     match(action)
       .with({ name: "record_metrics" }, ({ input }) => {
-        const entries = input.metrics.map((m) => ({
-          ...m,
-          date: m.date ?? ctx.today,
-          source: ctx.pluginConfig?.pluginName ?? "conversation",
-          sourcePluginId: ctx.pluginConfig?.id,
-        }));
+        const entries = R.uniqueBy(
+          input.metrics
+            .map((m) => ({
+              ...m,
+              date: m.date ?? ctx.today,
+              source: ctx.pluginConfig?.pluginName ?? "conversation",
+              sourcePluginId: ctx.pluginConfig?.id,
+            }))
+            .reverse(),
+          (e) => `${e.metric}\u0000${e.date}`,
+        ).reverse();
         return fns
           .record(entries)
           .map(({ recorded }) => {
@@ -98,9 +103,10 @@ const executeMetricsTool =
             recoverDbError(fns.log, call, entries.length, "database error, nothing was recorded"),
           );
       })
-      .with({ name: "delete_metrics" }, ({ input }) =>
-        fns
-          .deleteMetrics(input.metrics)
+      .with({ name: "delete_metrics" }, ({ input }) => {
+        const metrics = R.uniqueBy(input.metrics, (m) => `${m.metric}\u0000${m.date}`);
+        return fns
+          .deleteMetrics(metrics)
           .map((results) =>
             settle(
               call,
@@ -113,14 +119,9 @@ const executeMetricsTool =
             ),
           )
           .orElse(
-            recoverDbError(
-              fns.log,
-              call,
-              input.metrics.length,
-              "database error, nothing was deleted",
-            ),
-          ),
-      )
+            recoverDbError(fns.log, call, metrics.length, "database error, nothing was deleted"),
+          );
+      })
       .exhaustive();
 
 export const runMetricsTool = (deps: MetricsToolDeps) => runParsed(executeMetricsTool(deps));
