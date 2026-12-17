@@ -450,7 +450,9 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "I like tea" }), h.deps);
 
-        expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Noted, sir." }]);
+        expect(h.mockApi.sent).toEqual([
+          { chatId: "123", text: "Noted, sir.\n\n_1 change saved_" },
+        ]);
       } finally {
         await h.cleanup();
       }

@@ -77,16 +77,14 @@ const executeMetricsTool =
     match(action)
       .with({ name: "record_metrics" }, ({ input }) => {
         const entries = R.uniqueBy(
-          input.metrics
-            .map((m) => ({
-              ...m,
-              date: m.date ?? ctx.today,
-              source: ctx.pluginConfig?.pluginName ?? "conversation",
-              sourcePluginId: ctx.pluginConfig?.id,
-            }))
-            .reverse(),
+          input.metrics.toReversed().map((m) => ({
+            ...m,
+            date: m.date ?? ctx.today,
+            source: ctx.pluginConfig?.pluginName ?? "conversation",
+            sourcePluginId: ctx.pluginConfig?.id,
+          })),
           (e) => `${e.metric}\u0000${e.date}`,
-        ).reverse();
+        ).toReversed();
         return fns
           .record(entries)
           .map(({ recorded }) => {

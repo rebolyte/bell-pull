@@ -152,13 +152,11 @@ export const handleMessage = async (
         });
       });
     })
-    .andThen(({ text, rounds, ended }) =>
+    .andThen(({ text, rounds, ended, replied }) =>
       sendAndStoreMessage({
         msgCtx,
         content: text ?? (ended === "refusal" ? REFUSAL_MESSAGE : NO_RESPONSE_MESSAGE),
-        footer:
-          makeFooter({ rounds, replied: text !== null, debug: config.LOG_LEVEL === "debug" }) ??
-          undefined,
+        footer: makeFooter({ rounds, replied, debug: config.LOG_LEVEL === "debug" }) ?? undefined,
         messagesDomain,
         config,
         retry,

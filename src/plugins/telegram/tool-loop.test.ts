@@ -77,7 +77,12 @@ const call = (id: string, name = "create_memories") => ({ id, name });
 describe("runToolLoop", () => {
   it("returns a plain reply in one cached call", async () => {
     const { go, requests } = setup({ script: [reply({ text: "hello" })] });
-    expect((await go())._unsafeUnwrap()).toEqual({ text: "hello", rounds: [], ended: "reply" });
+    expect((await go())._unsafeUnwrap()).toEqual({
+      text: "hello",
+      rounds: [],
+      ended: "reply",
+      replied: true,
+    });
     expect(requests).toHaveLength(1);
     expect(requests[0]!.cache).toBe(true);
     expect(requests[0]!.toolChoice).toBeUndefined();
@@ -117,7 +122,12 @@ describe("runToolLoop", () => {
     const { go, ran } = setup({
       script: [reply({ calls: [call("a")], stop: "refusal" })],
     });
-    expect((await go())._unsafeUnwrap()).toEqual({ text: null, rounds: [], ended: "refusal" });
+    expect((await go())._unsafeUnwrap()).toEqual({
+      text: null,
+      rounds: [],
+      ended: "refusal",
+      replied: false,
+    });
     expect(ran).toEqual([]);
   });
 
@@ -125,7 +135,12 @@ describe("runToolLoop", () => {
     const { go, ran } = setup({
       script: [reply({ text: "partial", calls: [call("a")], stop: "max_tokens" })],
     });
-    expect((await go())._unsafeUnwrap()).toEqual({ text: null, rounds: [], ended: "max_tokens" });
+    expect((await go())._unsafeUnwrap()).toEqual({
+      text: null,
+      rounds: [],
+      ended: "max_tokens",
+      replied: false,
+    });
     expect(ran).toEqual([]);
   });
 
@@ -171,7 +186,7 @@ describe("runToolLoop", () => {
     const { go } = setup({
       script: [reply({ text: "Noted, sir.", calls: [call("a")] }), reply({ text: "" })],
     });
-    expect((await go())._unsafeUnwrap().text).toBe("Noted, sir.");
+    expect((await go())._unsafeUnwrap()).toMatchObject({ text: "Noted, sir.", replied: false });
   });
 
   it("does not fall back to earlier text after a failure", async () => {

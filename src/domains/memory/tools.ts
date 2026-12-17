@@ -23,7 +23,7 @@ const memoryDate = dateField
   .nullable()
   .optional()
   .describe(
-    "Actual date of the event (yyyy-MM-dd), not a reminder date in advance. If the year is missing, use the next upcoming occurrence unless it is clearly in the past. Omit or null if undated.",
+    "Actual date of the event (yyyy-MM-dd), not a reminder date in advance. If the year is missing, use the next upcoming occurrence unless it is clearly in the past. Set a date whenever one is given or can be inferred. Omit or null if undated.",
   );
 
 const searchInput = z

@@ -11,6 +11,7 @@ export type LoopResult = {
   text: string | null;
   rounds: Outcome[][];
   ended: "reply" | "refusal" | "max_tokens" | "error";
+  replied: boolean;
 };
 
 type LoopDeps = {
@@ -52,10 +53,15 @@ export const runToolLoop =
 
     const step = (state: LoopState): ResultAsync<LoopResult, AppError> => {
       const isFinal = state.rounds.length >= maxRounds;
-      const done = (ended: LoopResult["ended"], text: string | null): LoopResult => ({
+      const done = (
+        ended: LoopResult["ended"],
+        text: string | null,
+        replied = false,
+      ): LoopResult => ({
         text,
         rounds: state.rounds,
         ended,
+        replied,
       });
 
       const onReply = (reply: LLMReply): ResultAsync<LoopResult, AppError> =>
@@ -66,7 +72,8 @@ export const runToolLoop =
           )
           .when(
             ({ reply, isFinal }) => isFinal || R.isEmpty(reply.toolCalls),
-            () => okAsync(done("reply", finalText(reply.text, state))),
+            () =>
+              okAsync(done("reply", finalText(reply.text, state), nonEmpty(reply.text) !== null)),
           )
           .otherwise(() =>
             runSequentially(reply.toolCalls).andThen((outcomes) =>
