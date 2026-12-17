@@ -21,7 +21,9 @@ mise trust
 mise activate
 ```
 
-Mise will set up Bun. Then install dependencies with `bun install`.
+Mise will set up Bun. Install [prek](https://prek.j178.dev/installation/) before running `bun install`, which installs both Git hooks in local checkouts.
+
+Pre-commit validates staged files, lints JavaScript and TypeScript, and checks formatting. Pre-push runs the full format, lint, type, and test checks from CI.
 
 ## Quick Start
 

@@ -3,6 +3,7 @@ WORKDIR /app
 
 FROM base AS install
 COPY package.json bun.lock ./
+COPY scripts/install-hooks.sh ./scripts/
 RUN bun install --frozen-lockfile --production
 
 FROM base AS release
