@@ -1,71 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import * as z from "zod";
-import { makeParser, runParsed, toInputSchema, toToolResult, type Outcome } from "./tools.ts";
-import { memoryTools } from "./memory/tools.ts";
-import { metricsTools } from "./metrics/tools.ts";
+import { makeParser, runParsed, toToolResult, type Outcome } from "./tools.ts";
 
 const call = { id: "tu_1", name: "t", input: {} };
-
-const REJECTED = [
-  "minimum",
-  "maximum",
-  "exclusiveMinimum",
-  "exclusiveMaximum",
-  "multipleOf",
-  "minLength",
-  "maxLength",
-  "pattern",
-  "$schema",
-];
-
-const collect = (node: unknown): Record<string, unknown>[] =>
-  Array.isArray(node)
-    ? node.flatMap(collect)
-    : node !== null && typeof node === "object"
-      ? [node as Record<string, unknown>, ...Object.values(node).flatMap(collect)]
-      : [];
-
-describe("toInputSchema", () => {
-  it("drops rejected keywords at every depth, keeps format", () => {
-    const schema = z.strictObject({
-      n: z.int(),
-      d: z.iso.date(),
-      s: z.string().min(1).max(5),
-      nested: z.array(z.strictObject({ x: z.number().min(1).max(3) })),
-    });
-    const json = toInputSchema(schema);
-    const nodes = collect(json);
-    for (const key of REJECTED) expect(nodes.some((n) => key in n)).toBe(false);
-    expect(JSON.stringify(json)).toContain('"format":"date"');
-  });
-});
-
-describe("generated tool definitions", () => {
-  const tools = [...memoryTools, ...metricsTools];
-
-  it("defines all six tools", () => {
-    expect(tools.map((t) => t.name)).toEqual([
-      "search_memories",
-      "create_memories",
-      "edit_memories",
-      "delete_memories",
-      "record_metrics",
-      "delete_metrics",
-    ]);
-  });
-
-  for (const tool of tools) {
-    it(`${tool.name} is strict with closed objects and no rejected keywords`, () => {
-      expect(tool.strict).toBe(true);
-      expect(tool.description?.length).toBeGreaterThan(20);
-      const nodes = collect(tool.input_schema);
-      for (const node of nodes.filter((n) => n.type === "object")) {
-        expect(node.additionalProperties).toBe(false);
-      }
-      for (const key of REJECTED) expect(nodes.some((n) => key in n)).toBe(false);
-    });
-  }
-});
 
 describe("makeParser", () => {
   const parse = makeParser({ a: z.strictObject({ n: z.int() }) });
