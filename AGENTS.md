@@ -5,10 +5,10 @@ Bell Pull is a personal AI assistant. It uses a simple architecture: a single SQ
 ## Validate your changes
 
 - start the API with file watching: `mise run dev`
-- run tests: `mise run test`, `mise run test:watch`, `mise run test --filter <test name string/regexp>` (ex: `--filter "my"` or `--filter "/.*Memories$/"`), or `mise run test --reporter dot` (for quick verification)
-- validate types: `deno check`
-- validate style: `deno lint`
-- run formatter: `deno fmt`
+- run tests: `mise run test`, `mise run test_watch`, `mise run test -t <test name regexp>` (ex: `-t "my"` or `-t "Memories$"`), or `mise run test --dots` (for quick verification)
+- validate types: `mise run ts:check`
+- validate style: `mise run lint`
+- run formatter: `mise run fmt`
 - check data in the DB: `sqlite3 bell-pull.db "SELECT * FROM messages ORDER BY created_at DESC LIMIT 20;"`
 
 see other tasks available in mise.toml if needed.

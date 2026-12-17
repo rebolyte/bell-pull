@@ -4,78 +4,24 @@ import {
   Filter,
   webhookCallback as telegramWebhookCallback,
 } from "grammy";
-import * as z from "@zod/zod";
 import { DateTime } from "luxon";
 import { ResultAsync } from "neverthrow";
-import type { Plugin } from "../../types/index.ts";
-import type { AppConfig } from "../../services/config.ts";
-import { cron, textarea } from "../../services/config-schema.ts";
-import type { Logger } from "../../services/logger.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 
-import type { LLMService } from "../../services/llm.ts";
-import { MEMORY_TAGS, type MemoryDomain } from "../../domains/memory/index.ts";
-import { METRIC_TAGS, type MetricsDomain } from "../../domains/metrics/index.ts";
-import {
-  DEFAULT_APOLOGY,
-  DEFAULT_BACKSTORY,
-  DEFAULT_BRIEFING_PROMPT,
-  DEFAULT_INTAKE_PROMPT,
-  DEFAULT_SYSTEM_PROMPT,
-  makeIntakePrompt,
-  makeSystemPrompt,
-  type TelegramPrompts,
-} from "./prompt.ts";
-import type { MessagesDomain } from "../../domains/messages/index.ts";
-import type { PluginsDomain } from "../../domains/plugins/index.ts";
+import { MEMORY_TAGS } from "../../domains/memory/index.ts";
+import { METRIC_TAGS } from "../../domains/metrics/index.ts";
+import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
+import { configSchema, resolvePrompts, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, makeBot, sendAndStoreMessage } from "./lib.ts";
 import { stripTags } from "../../utils/string.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
-const configSchema = z.object({
-  "telegram-send-daily-briefing-schedule": cron(z.string().default("0 9 * * *")),
-  backstory: textarea(
-    z.string().default(DEFAULT_BACKSTORY),
-    "Variables: none (static character definition)",
-  ),
-  systemPrompt: textarea(
-    z.string().default(DEFAULT_SYSTEM_PROMPT),
-    "Variables: {{memories}}, {{date}}",
-  ),
-  intakePrompt: textarea(
-    z.string().default(DEFAULT_INTAKE_PROMPT),
-    "Variables: none (static prompt)",
-  ),
-  briefingPrompt: textarea(
-    z.string().default(DEFAULT_BRIEFING_PROMPT),
-    "Variables: {{memories}}, {{weekdays}}, {{today}}",
-  ),
-  apology: textarea(
-    z.string().default(DEFAULT_APOLOGY),
-    "Variables: none (static message)",
-  ),
-});
-
-type TelegramConfig = z.infer<typeof configSchema>;
-
-const resolvePrompts = (config?: TelegramConfig): TelegramPrompts => ({
-  backstory: config?.backstory ?? DEFAULT_BACKSTORY,
-  systemPrompt: config?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT,
-  intakePrompt: config?.intakePrompt ?? DEFAULT_INTAKE_PROMPT,
-  briefingPrompt: config?.briefingPrompt ?? DEFAULT_BRIEFING_PROMPT,
-  apology: config?.apology ?? DEFAULT_APOLOGY,
-});
-
 const stripAllTags = stripTags([...MEMORY_TAGS, ...METRIC_TAGS]);
 
-export type BotDeps = {
-  config: AppConfig;
-  log: Logger;
-  llm: LLMService;
-  memory: MemoryDomain;
-  metrics: MetricsDomain;
-  messages: MessagesDomain;
-  plugins: PluginsDomain;
+export type BotDeps = Deps<
+  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
+> & {
   retry?: RetryFn;
 };
 
@@ -125,8 +71,16 @@ export const handleHelpCommand = async (
 
 export const handleMessage = async (
   ctx: Filter<Context, "message">,
-  { config, log, llm, memory, metrics, messages: messagesDomain, plugins, retry = withRetry() }:
-    BotDeps,
+  {
+    config,
+    log,
+    llm,
+    memory,
+    metrics,
+    messages: messagesDomain,
+    plugins,
+    retry = withRetry(),
+  }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
 
@@ -150,25 +104,24 @@ export const handleMessage = async (
         // Retrieve chat history for this chat, which now includes the current message we just stored.
         // by default, we'll get the last 50 messages
         messagesDomain.getChatHistory({ chatId: msgCtx.chatId }),
-        plugins.getConfig<TelegramConfig>("telegram"),
+        plugins.getConfig("telegram", configSchema),
         metrics.topMetrics({ source: "telegram" }),
-      ])
+      ]),
     )
     .andTee(([_memories, _history]) => {
       // log.debug`memories: ${{ memories }}`;
     })
     .andThen(([memories, history, telegramPluginConfig, topMetricsSummary]) => {
-      const prompts = resolvePrompts(
-        telegramPluginConfig?.config as TelegramConfig | undefined,
-      );
+      const prompts = resolvePrompts(telegramPluginConfig);
       const formattedMemories = memory.formatMemoriesForPrompt(memories);
       const todayStr = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
       const metricsSection = metrics.formatTopMetricsForPrompt(topMetricsSummary);
-      const systemPrompt = memories.length < 25
-        ? `${makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection)}\n\n${
-          makeIntakePrompt(prompts)
-        }`
-        : makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection);
+      const systemPrompt =
+        memories.length < 25
+          ? `${makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection)}\n\n${makeIntakePrompt(
+              prompts,
+            )}`
+          : makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection);
 
       return llm.generateText({
         messages: messagesDomain.mapToLLM(history),
@@ -180,9 +133,10 @@ export const handleMessage = async (
       memory.extractMemories(llmResponse).asyncAndThen((memAnalysis) =>
         metrics.extractMetrics(llmResponse).asyncAndThen((metricAnalysis) => {
           // strip all domain tags in one pass from the raw LLM response
-          const response = config.LOG_LEVEL === "debug"
-            ? llmResponse
-            : stripAllTags(llmResponse).replace(/\n{3,}/g, "\n\n");
+          const response =
+            config.LOG_LEVEL === "debug"
+              ? llmResponse
+              : stripAllTags(llmResponse).replace(/\n{3,}/g, "\n\n");
 
           return plugins.getConfig("telegram").andThen((telegramConfig) => {
             const pluginConfig = telegramConfig ?? undefined;
@@ -194,16 +148,17 @@ export const handleMessage = async (
               sourcePluginId: pluginConfig?.id,
             }));
 
-            return memory.updateMemories(memAnalysis, pluginConfig)
+            return memory
+              .updateMemories(memAnalysis, pluginConfig)
               .andThen(() => metrics.record(toRecord))
               .andThen(() => metrics.deleteMetrics(metricAnalysis.toDelete))
               .map(() => response);
           });
-        })
-      )
+        }),
+      ),
     )
     .andThen((response) =>
-      sendAndStoreMessage({ msgCtx, content: response, messagesDomain, config, retry })
+      sendAndStoreMessage({ msgCtx, content: response, messagesDomain, config, retry }),
     );
 
   result.match(
@@ -212,7 +167,7 @@ export const handleMessage = async (
   );
 };
 
-export const telegramPlugin: Plugin<TelegramConfig> = {
+export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   name: "telegram",
   configSchema,
   init: (apps, container) => {
@@ -225,15 +180,17 @@ export const telegramPlugin: Plugin<TelegramConfig> = {
     // https://grammy.dev/guide/deployment-types
     apps.public.use("/webhook/telegram", telegramWebhookCallback(bot, "hono"));
   },
-  cronJobs: (config) => [{
-    name: "telegram-send-daily-briefing",
-    schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
-    fields: ["briefingPrompt"],
-    run: (container, _job) => {
-      const bot = makeBot({ config: container.config });
-      return sendDailyBriefing(bot, container).map((chunks) => ({
-        sent: chunks.length,
-      }));
+  cronJobs: (config) => [
+    {
+      name: "telegram-send-daily-briefing",
+      fields: ["briefingPrompt"],
+      schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
+      run: (container, _job) => {
+        const bot = makeBot({ config: container.config });
+        return sendDailyBriefing(bot, container).map((chunks) => ({
+          sent: chunks.length,
+        }));
+      },
     },
-  }],
+  ],
 };

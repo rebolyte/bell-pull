@@ -6,40 +6,35 @@ import { makePluginsDomain } from "./domains/plugins/index.ts";
 import { makeCronLogDomain } from "./domains/cron-log/index.ts";
 import { createDatabase } from "./services/database.ts";
 import { makeLogger } from "./services/logger.ts";
-import { type AppConfig, createConfig } from "./services/config.ts";
+import { createConfig } from "./services/config.ts";
 import { makeLlmService } from "./services/llm.ts";
 
 export const bootstrap = (svcs: Services): Container => {
-  // create object first so domains can reference each other if needed.
-  // note the cast here! if we miss adding a domain, it will fail at runtime
-  const context = { ...svcs } as Container;
+  // no cast: the return type checks every domain is present, and const ordering
+  // means a domain can only depend on domains built before it (no cycles)
 
   // we could also just pass entire ctx god object down but this is explicit
   // and domains can't accidentally reference dependencies at runtime
   const { config, db, log } = svcs;
 
   // order matters here if domains reference each other
-  context.messages = makeMessagesDomain({ config, db, log });
-  context.memory = makeMemoryDomain({ config, db, log });
-  context.metrics = makeMetricsDomain({ db, log });
-  context.plugins = makePluginsDomain({ db, log });
-  context.cronLog = makeCronLogDomain({ db, log });
+  const plugins = makePluginsDomain({ db, log });
+  const messages = makeMessagesDomain({ config, db, log });
+  const memory = makeMemoryDomain({ config, db, log });
+  const metrics = makeMetricsDomain({ db, log });
+  const cronLog = makeCronLogDomain({ db, log });
 
-  return context;
+  return { ...svcs, messages, memory, metrics, plugins, cronLog };
 };
 
-export const makeContainer = async (
-  overrides?: Omit<Partial<Services>, "config"> & { config?: Partial<AppConfig> },
-) => {
-  const config = createConfig(overrides?.config);
-  const log = overrides?.log ?? await makeLogger(config);
+export const makeContainer = async (): Promise<Container> => {
+  const config = createConfig();
+  const log = await makeLogger(config);
 
-  const svcs: Services = {
+  return bootstrap({
     config,
-    db: overrides?.db ?? createDatabase(config.DATABASE_PATH),
+    db: createDatabase(config.DATABASE_PATH),
     log,
-    llm: overrides?.llm ?? makeLlmService(config, log),
-  };
-
-  return bootstrap(svcs);
+    llm: makeLlmService(config, log),
+  });
 };

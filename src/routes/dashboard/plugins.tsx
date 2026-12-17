@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import cron from "node-cron";
 import type { HonoEnv, Plugin } from "../../types/index.ts";
 import type { FieldInfo, PluginInfo } from "../../types/shared.ts";
 import { DashboardShell, Layout } from "../components/layout.tsx";
@@ -26,18 +27,19 @@ const getPluginsList = async (
   return plugins.map((plugin) => {
     const stored = configs.find((c) => c.pluginName === plugin.name);
     const storedConfig = storedConfigs?.get(plugin.name) ?? {};
-    const allFields = plugin.configSchema ? extractFieldsFromSchema(plugin.configSchema) : [];
-    const jobs = typeof plugin.cronJobs === "function"
-      ? plugin.cronJobs(storedConfig)
-      : (plugin.cronJobs ?? []);
+    const allFields = plugin.configSchema
+      ? extractFieldsFromSchema(plugin.configSchema).filter((field) => field.type !== "hidden")
+      : [];
+    const jobs =
+      typeof plugin.cronJobs === "function"
+        ? plugin.cronJobs(storedConfig)
+        : (plugin.cronJobs ?? []);
 
     const cronFieldKeys = new Set<string>();
     const cronJobs = jobs.map((j) => {
       const associatedFieldKeys = new Set(j.fields ?? []);
       associatedFieldKeys.forEach((k) => cronFieldKeys.add(k));
-      const associatedFields: FieldInfo[] = allFields.filter((f) =>
-        associatedFieldKeys.has(f.key)
-      );
+      const associatedFields: FieldInfo[] = allFields.filter((f) => associatedFieldKeys.has(f.key));
       return {
         name: j.name,
         scheduleField: `${j.name}-schedule`,
@@ -47,9 +49,7 @@ const getPluginsList = async (
       };
     });
 
-    const fields = allFields.filter((f) =>
-      f.type !== "cron" && !cronFieldKeys.has(f.key)
-    );
+    const fields = allFields.filter((f) => f.type !== "cron" && !cronFieldKeys.has(f.key));
 
     return {
       name: plugin.name,
@@ -109,25 +109,19 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
       getOAuthStatus(container, name),
     ]);
 
-    const config = configResult.isOk() && configResult.value
-      ? (configResult.value.config as Record<string, unknown>)
-      : {};
+    const config =
+      configResult.isOk() && configResult.value
+        ? (configResult.value.config as Record<string, unknown>)
+        : {};
     const storedConfigs = new Map([[name, config]]);
-    const pluginsList = await getPluginsList(
-      container,
-      pluginDefs,
-      storedConfigs,
-    );
+    const pluginsList = await getPluginsList(container, pluginDefs, storedConfigs);
 
     const pluginInfo = pluginsList.find((p) => p.name === name)!;
     const customUI = plugin.settingsUI?.(config, container);
 
     return c.html(
       <Layout title={`Bell Pull - ${pluginInfo.displayName}`}>
-        <DashboardShell
-          plugins={pluginsList}
-          currentPath={`/dashboard/plugins/${name}`}
-        >
+        <DashboardShell plugins={pluginsList} currentPath={`/dashboard/plugins/${name}`}>
           <PluginSettings
             plugin={pluginInfo}
             config={config}
@@ -149,52 +143,51 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
 
     const plugin = pluginDefs.find((p) => p.name === name);
     if (!plugin) {
-      return c.redirect(
-        `/dashboard/plugins/${name}?flash=error&message=Plugin+not+found`,
-      );
+      return c.redirect(`/dashboard/plugins/${name}?flash=error&message=Plugin+not+found`);
     }
 
     const formData = await c.req.parseBody();
-    const fields = plugin.configSchema ? extractFieldsFromSchema(plugin.configSchema) : [];
-    const config = parseFormToConfig(
-      formData as Record<string, string | File>,
-      fields,
+    const existingResult = await container.plugins.getConfig<Record<string, unknown>>(name);
+    const configError = (message: string) =>
+      c.redirect(`/dashboard/plugins/${name}?flash=error&message=${encodeURIComponent(message)}`);
+    if (existingResult.isErr()) return configError(existingResult.error.message);
+
+    const existing = existingResult.value?.config ?? {};
+    const jobs =
+      typeof plugin.cronJobs === "function" ? plugin.cronJobs(existing) : (plugin.cronJobs ?? []);
+    const cronEnabledFields = Object.fromEntries(
+      jobs.map((job) => [`${job.name}-enabled`, formData[`${job.name}-enabled`] === "on"]),
     );
+    const disabledFields = new Set(
+      jobs
+        .filter((job) => !cronEnabledFields[`${job.name}-enabled`])
+        .flatMap((job) => [`${job.name}-schedule`, ...(job.fields ?? [])]),
+    );
+    const fields = plugin.configSchema
+      ? extractFieldsFromSchema(plugin.configSchema).filter(
+          (field) =>
+            field.type !== "hidden" && field.type !== "managed" && !disabledFields.has(field.key),
+        )
+      : [];
+    const config = parseFormToConfig(formData, fields);
+    const mergedConfig = { ...existing, ...config, ...cronEnabledFields };
 
     if (plugin.configSchema) {
-      const parseResult = plugin.configSchema.safeParse(config);
+      const parseResult = plugin.configSchema.safeParse(mergedConfig);
       if (!parseResult.success) {
-        const errorMsg = encodeURIComponent(
-          parseResult.error.issues[0]?.message ?? "Validation failed",
-        );
-        return c.redirect(
-          `/dashboard/plugins/${name}?flash=error&message=${errorMsg}`,
-        );
+        return configError(parseResult.error.issues[0]?.message ?? "Validation failed");
       }
     }
 
-    const existingResult = await container.plugins.getConfig(name);
-    const existing = existingResult.isOk() && existingResult.value
-      ? (existingResult.value.config as Record<string, unknown>)
-      : {};
+    const updatedJobs =
+      typeof plugin.cronJobs === "function" ? plugin.cronJobs(mergedConfig) : jobs;
+    const invalidJob = updatedJobs.find(
+      (job) => mergedConfig[`${job.name}-enabled`] !== false && !cron.validate(job.schedule),
+    );
+    if (invalidJob) return configError(`Invalid schedule for ${invalidJob.name}`);
 
-    const jobs = typeof plugin.cronJobs === "function"
-      ? plugin.cronJobs(existing)
-      : (plugin.cronJobs ?? []);
-    const cronEnabledFields: Record<string, boolean> = {};
-    for (const job of jobs) {
-      const key = `${job.name}-enabled`;
-      cronEnabledFields[key] = formData[key] === "on";
-    }
-
-    const mergedConfig = { ...existing, ...config, ...cronEnabledFields };
     const result = await container.plugins.setConfig(name, mergedConfig);
-    if (result.isErr()) {
-      const errorMsg = encodeURIComponent(result.error.message);
-      return c.redirect(
-        `/dashboard/plugins/${name}?flash=error&message=${errorMsg}`,
-      );
-    }
+    if (result.isErr()) return configError(result.error.message);
 
     await registerPluginCrons(plugin, container);
 
@@ -219,24 +212,31 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
       );
     }
 
-    const configResult = await container.plugins.getConfig(name);
-    const config = configResult.isOk() && configResult.value
-      ? (configResult.value.config as Record<string, unknown>)
-      : {};
-
-    const jobs = typeof plugin.cronJobs === "function"
-      ? plugin.cronJobs(config)
-      : (plugin.cronJobs ?? []);
-    const job = jobs.find((j) => j.name === jobName);
-
-    if (!job) {
+    const configResult = await container.plugins.getConfig<Record<string, unknown>>(name);
+    if (configResult.isErr()) {
       return c.html(
         <CronJobRow
           pluginName={name}
           jobName={jobName}
           status="error"
-          message="Job not found"
+          message={configResult.error.message}
         />,
+      );
+    }
+    const config = configResult.value?.config ?? {};
+    const jobs =
+      typeof plugin.cronJobs === "function" ? plugin.cronJobs(config) : (plugin.cronJobs ?? []);
+    const job = jobs.find((j) => j.name === jobName);
+
+    if (!job) {
+      return c.html(
+        <CronJobRow pluginName={name} jobName={jobName} status="error" message="Job not found" />,
+      );
+    }
+
+    if (config[`${job.name}-enabled`] === false) {
+      return c.html(
+        <CronJobRow pluginName={name} jobName={jobName} status="error" message="Job is disabled" />,
       );
     }
 
@@ -283,9 +283,7 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
         (e) => container.log.error(`Failed to write cron log`, { error: e }),
       );
 
-    return c.html(
-      <CronJobRow pluginName={name} jobName={jobName} status="success" />,
-    );
+    return c.html(<CronJobRow pluginName={name} jobName={jobName} status="success" />);
   });
 
   return pluginRoutes;

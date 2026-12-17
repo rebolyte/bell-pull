@@ -9,32 +9,35 @@ export interface RunOptions extends ServerOptions {
   signal?: AbortSignal;
 }
 
+type BunServer = ReturnType<typeof Bun.serve>;
+
 export type RunResult = {
-  public: Deno.HttpServer;
-  admin: Deno.HttpServer;
+  public: BunServer;
+  admin: BunServer;
 };
 
 export const run = async (opts: RunOptions = {}): Promise<RunResult> => {
-  const container = opts.container ?? await makeContainer();
+  const container = opts.container ?? (await makeContainer());
   const apps = await makeServers(container, opts);
 
   const { log, config } = container;
 
-  const publicServer = Deno.serve({
+  const publicServer = Bun.serve({
     port: opts.publicPort ?? config.PUBLIC_PORT,
-    signal: opts.signal,
-    onListen: ({ port, hostname }) => {
-      log.info(`public server listening on http://${hostname}:${port}`);
-    },
-  }, apps.public.fetch);
+    fetch: apps.public.fetch,
+  });
+  log.info(`public server listening on ${publicServer.url}`);
 
-  const adminServer = Deno.serve({
+  const adminServer = Bun.serve({
     port: opts.adminPort ?? config.ADMIN_PORT,
-    signal: opts.signal,
-    onListen: ({ port, hostname }) => {
-      log.info(`admin server listening on http://${hostname}:${port}`);
-    },
-  }, apps.admin.fetch);
+    fetch: apps.admin.fetch,
+  });
+  log.info(`admin server listening on ${adminServer.url}`);
+
+  opts.signal?.addEventListener("abort", () => {
+    publicServer.stop();
+    adminServer.stop();
+  });
 
   return { public: publicServer, admin: adminServer };
 };

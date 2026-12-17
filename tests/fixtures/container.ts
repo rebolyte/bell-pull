@@ -35,10 +35,8 @@ export type TestHarness = {
   cleanup: () => Promise<void>;
 };
 
-export const createTestHarness = async (
-  opts: TestContainerOptions = {},
-): Promise<TestHarness> => {
-  const db = opts.db ?? await createTestDb();
+export const createTestHarness = async (opts: TestContainerOptions = {}): Promise<TestHarness> => {
+  const db = opts.db ?? (await createTestDb());
   const config = { ...testConfig, ...opts.config };
   const mockAnthropic = createMockAnthropic(opts.anthropic);
   const mockApi = createMockTelegramApi(opts.telegram);
@@ -56,16 +54,7 @@ export const createTestHarness = async (
 
   const fastRetry = withRetry({ attempts: 3, delayMs: 10 });
 
-  const deps: BotDeps = {
-    config: container.config,
-    log: container.log,
-    llm: container.llm,
-    memory: container.memory,
-    metrics: container.metrics,
-    messages: container.messages,
-    plugins: container.plugins,
-    retry: fastRetry,
-  };
+  const deps: BotDeps = { ...container, retry: fastRetry };
 
   return {
     container,

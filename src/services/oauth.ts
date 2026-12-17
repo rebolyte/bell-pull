@@ -1,10 +1,16 @@
 import { Hono } from "hono";
+import * as z from "zod";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { generateCodeVerifier, generateState } from "arctic";
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
-import type { Container, HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
+import type { Deps, HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
 import { type AppError, appError } from "../errors.ts";
+
+const oauthClientConfigSchema = z.object({
+  clientId: z.string().min(1),
+  clientSecret: z.string().min(1),
+});
 
 const dateToISO = (date: Date | null | undefined): string | null =>
   date ? DateTime.fromJSDate(date).toISO() : null;
@@ -14,11 +20,13 @@ const getBaseUrl = (req: Request): string => {
   return `${url.protocol}//${url.host}`;
 };
 
+export type OAuthDeps = Deps<"config" | "log" | "plugins">;
+
 const mountOAuthRoutes = (
   app: Hono<HonoEnv>,
   pluginName: string,
   oauth: OAuthSetup,
-  container: Container,
+  container: OAuthDeps,
 ): void => {
   const { createClient, scopes, createAuthorizationURL } = oauth;
   const basePath = `/oauth/${pluginName}`;
@@ -27,22 +35,13 @@ const mountOAuthRoutes = (
   // -> reads clientId/clientSecret from stored config
   // -> redirects to provider
   app.get(`${basePath}/authorize`, async (c) => {
-    const config = await container.plugins.getConfig<{ clientId: string; clientSecret: string }>(
-      pluginName,
-    );
+    const config = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
 
     if (config.isErr()) {
-      return c.text("Plugin config error", 400);
-    }
-
-    if (!config.value) {
-      return c.text("Configure clientId and clientSecret first", 400);
+      return c.text(config.error.message, config.error.type === "db" ? 500 : 400);
     }
 
     const { clientId, clientSecret } = config.value.config;
-    if (!clientId || !clientSecret) {
-      return c.text("Missing clientId or clientSecret", 400);
-    }
 
     const redirectUri = `${
       container.config.PUBLIC_URL ?? getBaseUrl(c.req.raw)
@@ -93,13 +92,10 @@ const mountOAuthRoutes = (
       return c.text("Invalid state parameter", 400);
     }
 
-    const configResult = await container.plugins.getConfig<{
-      clientId: string;
-      clientSecret: string;
-    }>(pluginName);
+    const configResult = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
 
-    if (configResult.isErr() || !configResult.value) {
-      return c.text("Plugin config not found", 400);
+    if (configResult.isErr()) {
+      return c.text(configResult.error.message, configResult.error.type === "db" ? 500 : 400);
     }
 
     const existingConfig = configResult.value.config;
@@ -147,7 +143,7 @@ export const registerOAuthRoutes = (
   apps: ServerApps,
   pluginName: string,
   oauth: OAuthSetup,
-  container: Container,
+  container: OAuthDeps,
 ): void => {
   mountOAuthRoutes(apps.public, pluginName, oauth, container);
   mountOAuthRoutes(apps.admin, pluginName, oauth, container);
@@ -162,21 +158,16 @@ export type OAuthTokens = {
 export const refreshPluginToken = (
   pluginName: string,
   oauth: OAuthSetup,
-  container: Container,
+  container: Deps<"plugins">,
 ): ResultAsync<OAuthTokens, AppError> => {
   const { createClient } = oauth;
 
   return container.plugins
-    .getConfig<{
-      clientId: string;
-      clientSecret: string;
-      refreshToken?: string;
-    }>(pluginName)
+    .requireConfig(
+      pluginName,
+      oauthClientConfigSchema.extend({ refreshToken: z.string().optional() }),
+    )
     .andThen((configRow) => {
-      if (!configRow) {
-        return errAsync(appError("plugin", "[oauth] Plugin not configured"));
-      }
-
       const config = configRow.config;
       if (!config.refreshToken) {
         return errAsync(appError("plugin", "[oauth] No refresh token available"));
@@ -184,9 +175,8 @@ export const refreshPluginToken = (
 
       const oauthClient = createClient(config.clientId, config.clientSecret, "");
 
-      return ResultAsync.fromPromise(
-        oauthClient.refreshAccessToken(config.refreshToken),
-        (e) => appError("plugin", `[oauth] Token refresh failed: ${e}`),
+      return ResultAsync.fromPromise(oauthClient.refreshAccessToken(config.refreshToken), (e) =>
+        appError("plugin", `[oauth] Token refresh failed: ${e}`),
       ).andThen((tokens) => {
         let refreshToken = config.refreshToken;
         try {

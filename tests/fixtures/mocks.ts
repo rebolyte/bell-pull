@@ -1,4 +1,4 @@
-import { type Spy, spy } from "@std/testing/mock";
+import { type Mock, mock } from "bun:test";
 import type Anthropic from "@anthropic-ai/sdk";
 import { Logger } from "../../src/services/logger.ts";
 
@@ -44,7 +44,7 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
   };
 
   // Wrap in spy to track calls
-  const streamSpy = spy(streamImpl);
+  const streamSpy = mock(streamImpl);
 
   return {
     client: {
@@ -62,13 +62,15 @@ export type MockTelegramApiOptions = {
 };
 
 export type MockTelegramApi = {
-  sendMessage: Spy<unknown, [string, string, unknown?], Promise<{ message_id: number }>>;
+  sendMessage: Mock<
+    (chatId: string, text: string, opts?: unknown) => Promise<{ message_id: number }>
+  >;
   sent: Array<{ chatId: string; text: string }>;
 };
 
 export const createMockTelegramApi = (opts: MockTelegramApiOptions = {}): MockTelegramApi => {
   const sent: Array<{ chatId: string; text: string }> = [];
-  const sendMessage = spy((chatId: string, text: string, _opts?: unknown) => {
+  const sendMessage = mock((chatId: string, text: string, _opts?: unknown) => {
     if (opts.failWith) {
       return Promise.reject(opts.failWith);
     }

@@ -16,29 +16,28 @@ Community plugins can import types and helpers from the SDK barrel: `import { ty
 ## Plugin Interface
 
 ```typescript
-interface Plugin<TConfig = unknown> {
+interface Plugin<TConfig = unknown, D = Container> {
   name: string;
   displayName?: string;
   configSchema?: z.ZodSchema<TConfig>;
   oauth?: OAuthSetup;
-  init?: (apps: ServerApps, container: Container) => void;
-  cronJobs?: CronJob[] | ((config: TConfig) => CronJob[]);
+  init?: (apps: ServerApps, deps: D) => void;
+  cronJobs?: CronJob<D>[] | ((config: TConfig) => CronJob<D>[]);
   onIngest?: (text: string) => Promise<string | null>;
-  settingsUI?: (config: TConfig, container: Container) => unknown;
+  settingsUI?: (config: TConfig, deps: D) => unknown;
 }
 
-type CronJob = {
+type CronJob<D = Container> = {
   name: string;
   schedule: string;
   fields?: string[]; // config field keys rendered inside this cron's fieldset
-  run: (container: Container, job: CronJobRunContext) =>
-    ResultAsync<Record<string, unknown> | null, AppError>;
+  run: (deps: D, job: CronJobRunContext) => ResultAsync<Record<string, unknown> | null, AppError>;
 };
 
 // init receives both public and admin Hono apps
 type ServerApps = {
-  public: Hono<HonoEnv>;  // public-facing routes (webhooks, ingest endpoints)
-  admin: Hono<HonoEnv>;   // dashboard routes
+  public: Hono<HonoEnv>; // public-facing routes (webhooks, ingest endpoints)
+  admin: Hono<HonoEnv>; // dashboard routes
 };
 ```
 
@@ -82,7 +81,7 @@ cronJobs: (config) => [{
 }]
 ```
 
-The cron runner resolves schedules via `config["${jobName}-schedule"]`. Each cron job also gets a per-cron enabled toggle in the admin UI, stored as `config["${jobName}-enabled"]` (boolean, defaults to `true`).
+Read `config["${jobName}-schedule"]` in the job factory and provide a fallback schedule. The dashboard stores each job’s toggle as `config["${jobName}-enabled"]`. Jobs are enabled unless the value is `false`.
 
 ## Associating Config Fields with Cron Jobs
 
@@ -107,7 +106,7 @@ For services with public feeds or simple API keys. Uses cron jobs to fetch perio
 
 ```typescript
 // src/plugins/my-plugin/index.ts
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { Plugin } from "../../types/index.ts";
@@ -143,18 +142,22 @@ export const myPlugin: Plugin<MyConfig> = {
             return okAsync(pluginConfig);
           })
           .andThen((pluginConfig) => {
+            // Fetch data from external source
             return fetchData(pluginConfig.config.username)
               .andTee((items) => log.info`[${job.name}] Fetched ${items.length} items`)
               .andThen((items) =>
                 ResultAsync.combine(
                   items.map((item) =>
-                    memory.updateMemories({
-                      memories: [{ date: item.date, text: item.text }],
-                      editMemories: [],
-                      deleteMemories: [],
-                    }, pluginConfig)
+                    memory.updateMemories(
+                      {
+                        memories: [{ date: item.date, text: item.text }],
+                        editMemories: [],
+                        deleteMemories: [],
+                      },
+                      pluginConfig,
+                    ),
                   ),
-                ).map(() => ({ synced: items.length }))
+                ).map(() => ({ synced: items.length })),
               );
           });
       },
@@ -241,16 +244,14 @@ export const myOAuthPlugin: Plugin<MyOAuthConfig> = {
       name: `${NAME}-sync`,
       schedule: config?.["my-oauth-plugin-sync-schedule"] ?? "0 */6 * * *",
       run: (container, job) => {
-        return container.plugins
-          .getConfig<MyOAuthConfig>(NAME)
-          .andThen((pluginConfig) => {
-            if (!pluginConfig) {
-              return errAsync(appError("plugin", `[${job.name}] Not configured`));
-            }
-            return getValidToken(container, pluginConfig)
-              .andThen((accessToken) => fetchWithToken(accessToken))
-              .andThen((data) => storeAsMemories(data, pluginConfig, container));
-          });
+        return container.plugins.getConfig<MyOAuthConfig>(NAME).andThen((pluginConfig) => {
+          if (!pluginConfig) {
+            return errAsync(appError("plugin", `[${job.name}] Not configured`));
+          }
+          return getValidToken(container, pluginConfig)
+            .andThen((accessToken) => fetchWithToken(accessToken))
+            .andThen((data) => storeAsMemories(data, pluginConfig, container));
+        });
       },
     },
   ],
@@ -265,7 +266,7 @@ For receiving data via HTTP POST (iOS Shortcuts, webhooks, etc.). Uses API key a
 
 ```typescript
 // src/plugins/apple-health/index.ts
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync } from "neverthrow";
 import type { Plugin } from "../../types/index.ts";

@@ -44,7 +44,8 @@ export const forecastSuccess = (overrides: Partial<ForecastResponse> = {}) =>
       ...overrides,
       list: overrides.list ?? defaultForecast.list,
       city: overrides.city ?? defaultForecast.city,
-    }));
+    }),
+  );
 
 export const forecastError = (status: number, message = "API Error") =>
   http.get(BASE_URL, () => HttpResponse.json({ message }, { status }));

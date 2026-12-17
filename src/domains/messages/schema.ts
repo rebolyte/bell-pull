@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { parseToResult } from "../../utils/validate.ts";
 
 // TODO we may also want to do kysely's helper here or in db service

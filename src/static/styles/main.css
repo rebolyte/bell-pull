@@ -232,15 +232,15 @@ body {
   align-items: start;
 }
 
-.settings-form .cron-job-fieldset .cron-body.cron-disabled {
+.settings-form .cron-job-fieldset:disabled .cron-body {
   opacity: 0.5;
   pointer-events: none;
 }
 
-.settings-form .cron-job-fieldset .cron-body.cron-disabled input,
-.settings-form .cron-job-fieldset .cron-body.cron-disabled select,
-.settings-form .cron-job-fieldset .cron-body.cron-disabled textarea,
-.settings-form .cron-job-fieldset .cron-body.cron-disabled button {
+.settings-form .cron-job-fieldset:disabled .cron-body input,
+.settings-form .cron-job-fieldset:disabled .cron-body select,
+.settings-form .cron-job-fieldset:disabled .cron-body textarea,
+.settings-form .cron-job-fieldset:disabled .cron-body button {
   cursor: not-allowed;
 }
 

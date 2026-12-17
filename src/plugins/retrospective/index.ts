@@ -1,12 +1,12 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
 import type { Bot } from "grammy";
-import type { Container, Plugin } from "../../types/index.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { type AppError, appError } from "../../errors.ts";
 import { cron, textarea } from "../../services/config-schema.ts";
 import { makeBot, sendAndStoreMessage } from "../telegram/lib.ts";
-import { DEFAULT_BACKSTORY } from "../telegram/prompt.ts";
+import { configSchema as telegramConfigSchema, resolvePrompts } from "../telegram/schema.ts";
 import { DEFAULT_RETRO_PROMPT, makeRetroPrompt } from "./prompt.ts";
 
 const NAME = "retrospective";
@@ -21,9 +21,11 @@ const configSchema = z.object({
 
 type RetroConfig = z.infer<typeof configSchema>;
 
+type RetroDeps = Deps<"config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins">;
+
 export const sendWeeklyRetrospective = (
   bot: Bot,
-  container: Container,
+  container: RetroDeps,
   chatId?: string,
   today?: DateTime,
 ): ResultAsync<string[], AppError> => {
@@ -44,19 +46,18 @@ export const sendWeeklyRetrospective = (
   return ResultAsync.combine([
     metrics.trends({ from, to, priorFrom, priorTo }),
     memory.getRelevantMemories(finalToday),
-    plugins.getConfig<RetroConfig>(NAME),
-    plugins.getConfig("telegram"),
+    plugins.getConfig(NAME, configSchema),
+    plugins.getConfig("telegram", telegramConfigSchema),
   ])
     .andThen(([trendData, categorized, retroPluginConfig, telegramConfig]) => {
-      const retroPromptTemplate =
-        (retroPluginConfig?.config as RetroConfig | undefined)?.retroPrompt ?? DEFAULT_RETRO_PROMPT;
-      const backstory = (telegramConfig?.config as { backstory?: string } | undefined)?.backstory ??
-        DEFAULT_BACKSTORY;
+      const retroPromptTemplate = (retroPluginConfig?.config ?? configSchema.parse({})).retroPrompt;
+      const { backstory } = resolvePrompts(telegramConfig);
       const trendsString = metrics.formatTrendsForPrompt(trendData);
       const weekMemories = [...categorized.today, ...categorized.lastWeek];
-      const memoriesLines = weekMemories.length > 0
-        ? weekMemories.map((m) => `- ${m.text}`).join("\n")
-        : "No notable memories this week.";
+      const memoriesLines =
+        weekMemories.length > 0
+          ? weekMemories.map((m) => `- ${m.text}`).join("\n")
+          : "No notable memories this week.";
       const retroPrompt = makeRetroPrompt(
         retroPromptTemplate,
         trendsString,
@@ -85,12 +86,12 @@ export const sendWeeklyRetrospective = (
             content,
             messagesDomain: messages,
             config,
-          })
+          }),
         );
     });
 };
 
-export const retrospectivePlugin: Plugin<RetroConfig> = {
+export const retrospectivePlugin: Plugin<RetroConfig, RetroDeps> = {
   name: NAME,
   displayName: "Weekly Retrospective",
   configSchema,

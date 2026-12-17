@@ -33,7 +33,7 @@ export const Sidebar = ({ plugins, currentPath }: SidebarProps) => (
   </aside>
 );
 
-// deno-lint-ignore no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 const SidebarSection = (props: { title: string; children: any }) => (
   <div class="sidebar-section">
     <h3 class="sidebar-section-title">{props.title}</h3>
@@ -45,17 +45,13 @@ type NavLinkProps = {
   href: string;
   currentPath: string;
   disabled?: boolean;
-  // deno-lint-ignore no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   children: any;
 };
 
 const NavLink = ({ href, currentPath, disabled, children }: NavLinkProps) => {
   const isActive = currentPath === href;
-  const classes = [
-    "nav-item",
-    isActive && "nav-item-active",
-    disabled && "nav-item-disabled",
-  ]
+  const classes = ["nav-item", isActive && "nav-item-active", disabled && "nav-item-disabled"]
     .filter(Boolean)
     .join(" ");
 

@@ -29,9 +29,7 @@ export const PluginSettings = ({
     <div class="flex-row">
       <h2>{plugin.displayName}</h2>
       {plugin.hasOAuth && (
-        <span
-          class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}
-        >
+        <span class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}>
           {oauthStatus.connected ? "Connected" : "Not connected"}
         </span>
       )}
@@ -39,28 +37,24 @@ export const PluginSettings = ({
 
     <FlashMessage flash={flash} message={flashMessage} />
 
-    <form
-      method="post"
-      action={`/dashboard/plugins/${plugin.name}/config`}
-      class="settings-form"
-    >
+    <form method="post" action={`/dashboard/plugins/${plugin.name}/config`} class="settings-form">
       {plugin.hasOAuth && (
-        <OAuthSection
-          plugin={plugin}
-          oauthStatus={oauthStatus}
-          baseUrl={baseUrl}
-        />
+        <OAuthSection plugin={plugin} oauthStatus={oauthStatus} baseUrl={baseUrl} />
       )}
 
       {plugin.fields
         .filter((f) => f.type !== "cron" && f.type !== "hidden" && f.type !== "textarea")
-        .map((field) => <ConfigField key={field.key} field={field} value={config[field.key]} />)}
+        .map((field) => (
+          <ConfigField key={field.key} field={field} value={config[field.key]} />
+        ))}
 
       <CronJobsSection plugin={plugin} config={config} />
 
       {plugin.fields
         .filter((f) => f.type === "textarea")
-        .map((field) => <TextareaField key={field.key} field={field} value={config[field.key]} />)}
+        .map((field) => (
+          <TextareaField key={field.key} field={field} value={config[field.key]} />
+        ))}
 
       <div class="full-width">
         <button type="submit">Save Configuration</button>
@@ -99,11 +93,7 @@ const OAuthSection = ({ plugin, oauthStatus, baseUrl }: OAuthSectionProps) => {
 
       {!oauthStatus.connected && (
         <div class="field-only">
-          <a
-            href={`${baseUrl}/oauth/${plugin.name}/authorize`}
-            class="button"
-            hx-boost="false"
-          >
+          <a href={`${baseUrl}/oauth/${plugin.name}/authorize`} class="button" hx-boost="false">
             Connect
           </a>
         </div>
@@ -124,30 +114,28 @@ const ConfigField = ({ field, value }: ConfigFieldProps) => (
       {field.required && " *"}
     </label>
     <div class="field">
-      {field.enumValues
-        ? (
-          <select name={field.key}>
-            {field.enumValues.map((opt) => (
-              <option value={opt} selected={value === opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
-        )
-        : field.type === "boolean"
-        ? <input type="checkbox" name={field.key} checked={!!value} />
-        : field.type === "secret"
-        ? <SecretField fieldKey={field.key} value={value as string} />
-        : field.type === "managed"
-        ? <input type="text" value={(value as string) ?? ""} disabled />
-        : (
-          <input
-            type={field.type === "number" ? "number" : "text"}
-            name={field.key}
-            value={(value as string) ?? ""}
-            placeholder={String(field.defaultValue ?? "")}
-          />
-        )}
+      {field.enumValues ? (
+        <select name={field.key}>
+          {field.enumValues.map((opt) => (
+            <option value={opt} selected={value === opt}>
+              {opt}
+            </option>
+          ))}
+        </select>
+      ) : field.type === "boolean" ? (
+        <input type="checkbox" name={field.key} checked={!!value} />
+      ) : field.type === "secret" ? (
+        <SecretField fieldKey={field.key} value={value as string} />
+      ) : field.type === "managed" ? (
+        <input type="text" value={(value as string) ?? ""} disabled />
+      ) : (
+        <input
+          type={field.type === "number" ? "number" : "text"}
+          name={field.key}
+          value={(value as string) ?? ""}
+          placeholder={String(field.defaultValue ?? "")}
+        />
+      )}
     </div>
   </div>
 );
@@ -155,10 +143,7 @@ const ConfigField = ({ field, value }: ConfigFieldProps) => (
 const TextareaField = ({ field, value }: ConfigFieldProps) => (
   <fieldset class="textarea-fieldset full-width">
     <legend>{field.key}</legend>
-    <textarea
-      name={field.key}
-      rows={10}
-    >
+    <textarea name={field.key} rows={10}>
       {(value as string) ?? String(field.defaultValue ?? "")}
     </textarea>
     {field.description && <p class="field-description">{field.description}</p>}
@@ -197,20 +182,19 @@ const SecretField = ({ fieldKey, value }: SecretFieldProps) => {
   );
 };
 
-const CronJobsSection = (
-  { plugin, config }: { plugin: PluginInfo; config: Record<string, unknown> },
-) => {
+const CronJobsSection = ({
+  plugin,
+  config,
+}: {
+  plugin: PluginInfo;
+  config: Record<string, unknown>;
+}) => {
   if (!plugin.cronJobs?.length) return null;
 
   return (
     <div class="cron-jobs-section">
       {plugin.cronJobs.map((job) => (
-        <CronJobFieldset
-          key={job.name}
-          pluginName={plugin.name}
-          job={job}
-          config={config}
-        />
+        <CronJobFieldset key={job.name} pluginName={plugin.name} job={job} config={config} />
       ))}
     </div>
   );
@@ -224,27 +208,21 @@ type CronJobFieldsetProps = {
 
 const CronJobFieldset = ({ pluginName, job, config }: CronJobFieldsetProps) => {
   const enabledName = `${job.name}-enabled`;
-  const fieldsetId = `cron-fieldset-${job.name}`;
 
   return (
-    <fieldset class="cron-job-fieldset full-width" id={fieldsetId}>
+    <fieldset class="cron-job-fieldset full-width" disabled={!job.enabled}>
       <legend>
         <label class="cron-enabled-toggle">
           <input
             type="checkbox"
             name={enabledName}
             checked={job.enabled}
-            onclick={`
-              const body = document.querySelector('#${fieldsetId} .cron-body');
-              const disabled = !this.checked;
-              body.querySelectorAll('input, select, textarea, button').forEach(el => el.disabled = disabled);
-              body.classList.toggle('cron-disabled', disabled);
-            `}
+            onchange="this.closest('fieldset').disabled = !this.checked"
           />
           {job.name}
         </label>
       </legend>
-      <div class={`cron-body${job.enabled ? "" : " cron-disabled"}`}>
+      <div class="cron-body">
         <label>Schedule</label>
         <div class="field cron-job-field">
           <input
@@ -252,9 +230,8 @@ const CronJobFieldset = ({ pluginName, job, config }: CronJobFieldsetProps) => {
             name={job.scheduleField}
             value={job.schedule}
             placeholder="0 * * * *"
-            disabled={!job.enabled}
           />
-          <CronJobRow pluginName={pluginName} jobName={job.name} disabled={!job.enabled} />
+          <CronJobRow pluginName={pluginName} jobName={job.name} />
         </div>
 
         {job.fields
@@ -263,11 +240,7 @@ const CronJobFieldset = ({ pluginName, job, config }: CronJobFieldsetProps) => {
             <div class="cron-textarea-wrapper" key={field.key}>
               <label>{field.key}</label>
               <div class="field">
-                <textarea
-                  name={field.key}
-                  rows={10}
-                  disabled={!job.enabled}
-                >
+                <textarea name={field.key} rows={10}>
                   {(config[field.key] as string) ?? String(field.defaultValue ?? "")}
                 </textarea>
               </div>
@@ -290,16 +263,9 @@ type CronJobRowProps = {
   jobName: string;
   status?: "success" | "error";
   message?: string;
-  disabled?: boolean;
 };
 
-export const CronJobRow = ({
-  pluginName,
-  jobName,
-  status,
-  message,
-  disabled,
-}: CronJobRowProps) => {
+export const CronJobRow = ({ pluginName, jobName, status, message }: CronJobRowProps) => {
   const rowId = `cron-run-${pluginName}-${jobName}`;
 
   return (
@@ -317,7 +283,6 @@ export const CronJobRow = ({
         hx-target={`#${rowId}`}
         hx-swap="outerHTML"
         hx-indicator={`#${rowId}`}
-        disabled={disabled}
       >
         Run
       </button>

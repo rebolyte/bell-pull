@@ -1,7 +1,6 @@
-import * as z from "@zod/zod";
-import { DateTime } from "luxon";
+import * as z from "zod";
 import { errAsync, okAsync } from "neverthrow";
-import type { Plugin } from "../../types/index.ts";
+import type { Deps, Plugin } from "../../types/index.ts";
 import { appError } from "../../errors.ts";
 import { secret } from "../../services/config-schema.ts";
 import type { MetricEntry } from "../../domains/metrics/schema.ts";
@@ -14,49 +13,84 @@ const configSchema = z.object({
 
 type AppleHealthConfig = z.infer<typeof configSchema>;
 
-const healthDataSchema = z.object({
-  date: z.string().optional(),
-  steps: z.number().optional(),
-  activeEnergy: z.number().optional(),
-  exerciseMinutes: z.number().optional(),
-  standHours: z.number().optional(),
-  heartRate: z.object({
-    resting: z.number().optional(),
-    average: z.number().optional(),
-  }).optional(),
-  sleep: z.object({
-    hours: z.number().optional(),
-    quality: z.string().optional(),
-  }).optional(),
-  weight: z.number().optional(),
-  screenTime: z.number().optional(),
-  custom: z.record(z.string(), z.unknown()).optional(),
+const sleepStageSchema = z.object({
+  duration: z.number(),
+  stage: z.string(),
+  start: z.string(),
+  end: z.string(),
 });
 
-type HealthData = z.infer<typeof healthDataSchema>;
+type SleepStage = z.infer<typeof sleepStageSchema>;
 
-const formatHealthSummary = (data: HealthData): string => {
+const healthPayloadSchema = z.object({
+  date: z.string(),
+  data: z.object({
+    steps: z.number().optional(),
+    activeEnergy: z.number().optional(),
+    exerciseMinutes: z.number().optional(),
+    standMinutes: z.number().optional(),
+    sleep: z.string().optional(),
+  }),
+});
+
+type HealthPayload = z.infer<typeof healthPayloadSchema>;
+
+type SleepSummary = {
+  totalMin: number;
+  coreMin: number;
+  deepMin: number;
+  remMin: number;
+  awakeMin: number;
+};
+
+const parseSleepStages = (raw: string): SleepStage[] =>
+  raw
+    .split("\n")
+    .filter((l) => l.trim())
+    .flatMap((line) => {
+      const r = sleepStageSchema.safeParse(JSON.parse(line));
+      return r.success ? [r.data] : [];
+    });
+
+const summarizeSleep = (stages: SleepStage[]): SleepSummary => {
+  const byStage = (s: string) =>
+    stages.filter((e) => e.stage === s).reduce((a, e) => a + e.duration, 0);
+  const coreMin = byStage("Core");
+  const deepMin = byStage("Deep");
+  const remMin = byStage("REM");
+  const awakeMin = byStage("Awake");
+  return {
+    totalMin: coreMin + deepMin + remMin,
+    coreMin,
+    deepMin,
+    remMin,
+    awakeMin,
+  };
+};
+
+const formatHealthSummary = (data: HealthPayload["data"], sleep: SleepSummary | null): string => {
   const parts: string[] = [];
 
   if (data.steps) parts.push(`${data.steps.toLocaleString()} steps`);
   if (data.activeEnergy) parts.push(`${Math.round(data.activeEnergy)} active cal`);
   if (data.exerciseMinutes) parts.push(`${data.exerciseMinutes} min exercise`);
-  if (data.standHours) parts.push(`${data.standHours} stand hours`);
-  if (data.heartRate?.resting) parts.push(`${data.heartRate.resting} bpm resting HR`);
-  if (data.sleep?.hours) parts.push(`${data.sleep.hours}h sleep`);
-  if (data.weight) parts.push(`${data.weight} lbs`);
-  if (data.screenTime) parts.push(`${data.screenTime} min screen time`);
-
-  if (data.custom) {
-    for (const [key, value] of Object.entries(data.custom)) {
-      parts.push(`${key}: ${value}`);
-    }
+  if (data.standMinutes) parts.push(`${data.standMinutes} min standing`);
+  if (sleep) {
+    const hrs = (sleep.totalMin / 60).toFixed(1);
+    parts.push(
+      `${hrs}h sleep (core ${sleep.coreMin}m, deep ${sleep.deepMin}m, REM ${sleep.remMin}m, awake ${sleep.awakeMin}m)`,
+    );
   }
 
   return parts.length > 0 ? `Health: ${parts.join(", ")}` : "Health: no data";
 };
 
-const toMetricEntries = (data: HealthData, date: string, pluginId?: number): MetricEntry[] => {
+const toMetricEntries = (
+  data: HealthPayload["data"],
+  sleep: SleepSummary | null,
+  date: string,
+  pluginId?: number,
+): MetricEntry[] => {
   const e = (metric: string, value: number | undefined, unit: string): MetricEntry | null =>
     value != null ? { date, metric, value, unit, source: NAME, sourcePluginId: pluginId } : null;
 
@@ -64,16 +98,22 @@ const toMetricEntries = (data: HealthData, date: string, pluginId?: number): Met
     e("steps", data.steps, "count"),
     e("active_energy", data.activeEnergy, "cal"),
     e("exercise_min", data.exerciseMinutes, "min"),
-    e("stand_hours", data.standHours, "hours"),
-    e("resting_hr", data.heartRate?.resting, "bpm"),
-    e("avg_hr", data.heartRate?.average, "bpm"),
-    e("sleep_hours", data.sleep?.hours, "hours"),
-    e("weight", data.weight, "lbs"),
-    e("screen_time", data.screenTime, "min"),
+    e("stand_min", data.standMinutes, "min"),
+    ...(sleep
+      ? [
+          e("sleep_total_min", sleep.totalMin, "min"),
+          e("sleep_core_min", sleep.coreMin, "min"),
+          e("sleep_deep_min", sleep.deepMin, "min"),
+          e("sleep_rem_min", sleep.remMin, "min"),
+          e("sleep_awake_min", sleep.awakeMin, "min"),
+        ]
+      : []),
   ].filter((x): x is MetricEntry => x !== null);
 };
 
-export const appleHealthPlugin: Plugin<AppleHealthConfig> = {
+type PluginDeps = Deps<"log" | "memory" | "metrics" | "plugins">;
+
+export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
   name: NAME,
   displayName: "Apple Health",
   configSchema,
@@ -84,38 +124,49 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig> = {
       const apiKey = c.req.header("x-api-key");
       const body = await c.req.json();
 
+      log.info`[${NAME}] Ingesting health data: ${JSON.stringify(body)}`;
+
       return plugins
-        .getConfig<AppleHealthConfig>(NAME)
+        .requireConfig(NAME, configSchema)
         .andThen((pluginConfig) => {
           if (!pluginConfig) {
+            log.error`[${NAME}] Plugin not configured`;
             return errAsync(appError("plugin", "Plugin not configured", 500));
           }
           if (!apiKey || apiKey !== pluginConfig.config.apiKey) {
+            log.error`[${NAME}] Unauthorized`;
             return errAsync(appError("validation", "Unauthorized"));
           }
           return okAsync(pluginConfig);
         })
         .andThen((pluginConfig) => {
-          const parseResult = healthDataSchema.safeParse(body);
+          const parseResult = healthPayloadSchema.safeParse(body);
           if (!parseResult.success) {
+            log.error`[${NAME}] Invalid payload: ${JSON.stringify(parseResult.error)}`;
             return errAsync(appError("validation", "Invalid payload", 400));
           }
-          return okAsync({ pluginConfig, data: parseResult.data });
+          log.info`[${NAME}] Valid payload: ${JSON.stringify(parseResult.data)}`;
+          return okAsync({ pluginConfig, payload: parseResult.data });
         })
-        .andThen(({ pluginConfig, data }) => {
-          const date = data.date ?? DateTime.now().toISODate()!;
-          const summary = formatHealthSummary(data);
+        .andThen(({ pluginConfig, payload }) => {
+          const date = payload.date;
+          const sleep = payload.data.sleep
+            ? summarizeSleep(parseSleepStages(payload.data.sleep))
+            : null;
+          const summary = formatHealthSummary(payload.data, sleep);
 
-          const metricEntries = toMetricEntries(data, date, pluginConfig.id);
+          const metricEntries = toMetricEntries(payload.data, sleep, date, pluginConfig.id);
 
           return memory
             .updateMemories(
               {
-                memories: [{
-                  date,
-                  text: summary,
-                  original: JSON.stringify(data),
-                }],
+                memories: [
+                  {
+                    date,
+                    text: summary,
+                    original: JSON.stringify(payload.data),
+                  },
+                ],
                 editMemories: [],
                 deleteMemories: [],
               },
@@ -148,13 +199,13 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig> = {
         <summary>Example payload</summary>
         <pre>{`{
   "date": "2024-01-15",
-  "steps": 8500,
-  "activeEnergy": 450,
-  "exerciseMinutes": 30,
-  "standHours": 10,
-  "heartRate": { "resting": 58 },
-  "sleep": { "hours": 7.5 },
-  "screenTime": 180
+  "data": {
+    "steps": 8500,
+    "activeEnergy": 450,
+    "exerciseMinutes": 30,
+    "standMinutes": 120,
+    "sleep": "{\\"duration\\":360,\\"stage\\":\\"Core\\",\\"start\\":\\"...\\",\\"end\\":\\"...\\"}"
+  }
 }`}</pre>
       </details>
     </div>

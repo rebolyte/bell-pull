@@ -6,6 +6,7 @@ export type {
   Container,
   CronJob,
   CronJobRunContext,
+  Deps,
   HonoEnv,
   OAuthClient,
   OAuthSetup,

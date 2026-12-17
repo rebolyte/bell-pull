@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { ResultAsync } from "neverthrow";
 import { match, P } from "ts-pattern";
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 import type { AppConfig } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { type AppError, llmError } from "../errors.ts";
@@ -43,73 +43,76 @@ export const estimateCost = (
   usage: Anthropic.Messages.Usage,
 ): string => {
   const rates = getRates(model);
-  const cost = (usage.input_tokens / 1_000_000 * rates.input) +
-    (usage.output_tokens / 1_000_000 * rates.output);
+  const cost =
+    (usage.input_tokens / 1_000_000) * rates.input +
+    (usage.output_tokens / 1_000_000) * rates.output;
   return `$${cost.toFixed(4)}`;
 };
 
-export const generateText = ({ config, anthropic, log, systemPrompt }: LlmDeps) =>
-(
-  { messages, systemPrompt: systemPromptOverride }: {
+export const generateText =
+  ({ config, anthropic, log, systemPrompt }: LlmDeps) =>
+  ({
+    messages,
+    systemPrompt: systemPromptOverride,
+  }: {
     messages: LLMMessageParam[];
     systemPrompt?: string;
-  },
-): ResultAsync<string, AppError> => {
-  if (!R.isEmpty(messages) && messages.at(-1)?.role === "assistant") {
-    log
-      .info`[generateText] last message is from assistant, this will be used to constrain model response (see docs)`;
-  }
-
-  return ResultAsync.fromPromise(
-    anthropic.messages.stream({
-      model: config.ANTHROPIC_MODEL,
-      max_tokens: config.ANTHROPIC_MAX_TOKENS,
-      thinking: { type: "disabled" },
-      temperature: 0.7,
-      messages,
-      ...(systemPromptOverride || systemPrompt
-        ? { system: systemPromptOverride || systemPrompt }
-        : {}),
-    }).finalMessage(),
-    llmError("Claude API call failed"),
-  ).map((response) => {
-    if (response.stop_reason === "refusal") {
-      log.warn`LLM refused to generate text ${{ content: response.content[0] }}`;
-      return "I apologize, but I can't do that.";
+  }): ResultAsync<string, AppError> => {
+    if (!R.isEmpty(messages) && messages.at(-1)?.role === "assistant") {
+      log.info`[generateText] last message is from assistant, this will be used to constrain model response (see docs)`;
     }
 
-    log.info`usage: ${{
-      ...response.usage,
-      cost: estimateCost(config.ANTHROPIC_MODEL, response.usage),
-    }}`;
+    return ResultAsync.fromPromise(
+      anthropic.messages
+        .stream({
+          model: config.ANTHROPIC_MODEL,
+          max_tokens: config.ANTHROPIC_MAX_TOKENS,
+          thinking: { type: "disabled" },
+          temperature: 0.7,
+          messages,
+          ...(systemPromptOverride || systemPrompt
+            ? { system: systemPromptOverride || systemPrompt }
+            : {}),
+        })
+        .finalMessage(),
+      llmError("Claude API call failed"),
+    ).map((response) => {
+      if (response.stop_reason === "refusal") {
+        log.warn`LLM refused to generate text ${{ content: response.content[0] }}`;
+        return "I apologize, but I can't do that.";
+      }
 
-    if (R.isEmpty(response.content)) {
-      log.warn`LLM returned empty content ${{ response }}`;
-      return "I'm sorry, but I wasn't able to generate a response. Perhaps we could try again shortly?";
-    }
+      log.info`usage: ${{
+        ...response.usage,
+        cost: estimateCost(config.ANTHROPIC_MODEL, response.usage),
+      }}`;
 
-    const content = response.content[0];
+      if (R.isEmpty(response.content)) {
+        log.warn`LLM returned empty content ${{ response }}`;
+        return "I'm sorry, but I wasn't able to generate a response. Perhaps we could try again shortly?";
+      }
 
-    return match(content)
-      .with({ type: "text" }, (c) => c.text)
-      .with({ type: "thinking" }, (c) => c.thinking)
-      .with({ type: "tool_use" }, (c) => `${c.name} ${JSON.stringify(c.input)}`)
-      .with({ type: "server_tool_use" }, (c) => `${c.name} ${JSON.stringify(c.input)}`)
-      .with({ type: "redacted_thinking" }, (c) => `thinking quietly: ${c.data}`)
-      .with(
-        { type: "web_search_tool_result", content: P.array() },
-        (c) => c.content.map((r) => `${r.title}: ${r.url}`).join("\n"),
-      )
-      .with(
-        { type: "web_search_tool_result", content: { error_code: P.select() } },
-        (code) => `Search failed: ${code}`,
-      )
-      .otherwise(() => {
-        log.warn`LLM returned unexpected content ${{ response }}`;
-        return "I'm sorry, but I didn't quite catch your request.";
-      });
-  });
-};
+      const content = response.content[0];
+
+      return match(content)
+        .with({ type: "text" }, (c) => c.text)
+        .with({ type: "thinking" }, (c) => c.thinking)
+        .with({ type: "tool_use" }, (c) => `${c.name} ${JSON.stringify(c.input)}`)
+        .with({ type: "server_tool_use" }, (c) => `${c.name} ${JSON.stringify(c.input)}`)
+        .with({ type: "redacted_thinking" }, (c) => `thinking quietly: ${c.data}`)
+        .with({ type: "web_search_tool_result", content: P.array() }, (c) =>
+          c.content.map((r) => `${r.title}: ${r.url}`).join("\n"),
+        )
+        .with(
+          { type: "web_search_tool_result", content: { error_code: P.select() } },
+          (code) => `Search failed: ${code}`,
+        )
+        .otherwise(() => {
+          log.warn`LLM returned unexpected content ${{ response }}`;
+          return "I'm sorry, but I didn't quite catch your request.";
+        });
+    });
+  };
 
 export const makeLlmService = (
   config: AppConfig,

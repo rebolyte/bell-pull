@@ -1,14 +1,7 @@
-import { z } from "@zod/zod";
+import { z } from "zod";
 import type { LogLevel } from "./logger.ts";
 
-const logLevels: readonly LogLevel[] = [
-  "trace",
-  "debug",
-  "info",
-  "warning",
-  "error",
-  "fatal",
-];
+const logLevels: readonly LogLevel[] = ["trace", "debug", "info", "warning", "error", "fatal"];
 
 const ConfigSchema = z.object({
   PUBLIC_PORT: z.coerce.number().default(8000),
@@ -32,21 +25,21 @@ export type AppConfig = z.infer<typeof ConfigSchema>;
 
 export const createConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
   const raw = {
-    PUBLIC_PORT: Deno.env.get("PUBLIC_PORT"),
-    ADMIN_PORT: Deno.env.get("ADMIN_PORT"),
-    HOST: Deno.env.get("HOST"),
-    APP_ENV: Deno.env.get("APP_ENV"),
-    LOG_LEVEL: Deno.env.get("LOG_LEVEL"),
-    DATABASE_PATH: Deno.env.get("DATABASE_PATH"),
-    RATE_LIMIT_DELAY_MS: Deno.env.get("RATE_LIMIT_DELAY_MS"),
-    TELEGRAM_BOT_TOKEN: Deno.env.get("TELEGRAM_BOT_TOKEN"),
-    TELEGRAM_CHAT_ID: Deno.env.get("TELEGRAM_CHAT_ID"),
-    ANTHROPIC_API_KEY: Deno.env.get("ANTHROPIC_API_KEY"),
-    ANTHROPIC_MODEL: Deno.env.get("ANTHROPIC_MODEL"),
-    ANTHROPIC_MAX_TOKENS: Deno.env.get("ANTHROPIC_MAX_TOKENS"),
-    TIMEZONE: Deno.env.get("TIMEZONE"),
-    PUBLIC_URL: Deno.env.get("PUBLIC_URL"),
-    ADMIN_URL: Deno.env.get("ADMIN_URL"),
+    PUBLIC_PORT: process.env.PUBLIC_PORT,
+    ADMIN_PORT: process.env.ADMIN_PORT,
+    HOST: process.env.HOST,
+    APP_ENV: process.env.APP_ENV,
+    LOG_LEVEL: process.env.LOG_LEVEL,
+    DATABASE_PATH: process.env.DATABASE_PATH,
+    RATE_LIMIT_DELAY_MS: process.env.RATE_LIMIT_DELAY_MS,
+    TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
+    TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID,
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL,
+    ANTHROPIC_MAX_TOKENS: process.env.ANTHROPIC_MAX_TOKENS,
+    TIMEZONE: process.env.TIMEZONE,
+    PUBLIC_URL: process.env.PUBLIC_URL,
+    ADMIN_URL: process.env.ADMIN_URL,
     ...overrides,
   };
 
