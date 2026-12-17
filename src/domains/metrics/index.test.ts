@@ -59,7 +59,31 @@ describe("Metrics Domain", () => {
 
     it("handles empty array", async () => {
       const result = await metrics.record([]);
-      expect(result.isOk()).toBe(true);
+      expect(result._unsafeUnwrap()).toEqual({ recorded: 0 });
+    });
+
+    it("returns recorded count", async () => {
+      const result = await metrics.record([
+        { date: "2024-06-15", metric: "steps", value: 1, source: "a" },
+        { date: "2024-06-16", metric: "steps", value: 2, source: "a" },
+      ]);
+      expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
+    });
+
+    it("upserts within a multi-row batch", async () => {
+      await metrics.record([
+        { date: "2024-06-15", metric: "steps", value: 1, unit: "count", source: "a" },
+      ]);
+      const result = await metrics.record([
+        { date: "2024-06-15", metric: "steps", value: 9, unit: "n", source: "a" },
+        { date: "2024-06-16", metric: "steps", value: 2, source: "a" },
+      ]);
+      expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
+
+      const rows = await harness.db.selectFrom("metrics").selectAll().orderBy("date").execute();
+      expect(rows).toHaveLength(2);
+      expect(rows[0].value).toBe(9);
+      expect(rows[0].unit).toBe("n");
     });
   });
 
@@ -240,6 +264,28 @@ describe("Metrics Domain", () => {
   });
 
   describe("deleteMetrics", () => {
+    it("reports deleted and not_found in input order", async () => {
+      await metrics.record([
+        { date: "2024-06-15", metric: "mood", value: 8, source: "conversation" },
+        { date: "2024-06-15", metric: "mood", value: 5, source: "other" },
+      ]);
+
+      const result = await metrics.deleteMetrics([
+        { metric: "nope", date: "2024-06-15" },
+        { metric: "mood", date: "2024-06-15" },
+      ]);
+
+      expect(result._unsafeUnwrap()).toEqual([
+        { metric: "nope", date: "2024-06-15", status: "not_found" },
+        { metric: "mood", date: "2024-06-15", status: "deleted" },
+      ]);
+      expect(await harness.db.selectFrom("metrics").selectAll().execute()).toHaveLength(0);
+    });
+
+    it("returns empty result for empty input", async () => {
+      expect((await metrics.deleteMetrics([]))._unsafeUnwrap()).toEqual([]);
+    });
+
     it("deletes by metric name and date", async () => {
       await metrics.record([
         { date: "2024-06-15", metric: "mood", value: 8, unit: "score", source: "conversation" },

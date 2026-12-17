@@ -360,6 +360,160 @@ describe("Memory Domain", () => {
       });
     });
 
+    describe("createMemories", () => {
+      const pluginConfig = { pluginName: "test-plugin", id: 1 } as PluginConfig;
+
+      it("returns ids of created memories", async () => {
+        const result = (
+          await memoryDomain.createMemories([{ date: "2024-06-15", text: "A" }, { text: "B" }])
+        )._unsafeUnwrap();
+
+        expect(result.skipped).toEqual([]);
+        expect(result.saved.map((m) => m.text).sort()).toEqual(["A", "B"]);
+        const rows = await harness.db.selectFrom("memories").select(["id", "text"]).execute();
+        expect(result.saved.map((m) => m.id).sort()).toEqual(rows.map((r) => r.id).sort());
+        expect(result.saved.find((m) => m.text === "A")?.date).toBe("2024-06-15");
+      });
+
+      it("skips duplicate dated memory", async () => {
+        const memory = { date: "2024-06-15", text: "Weather: Sunny" };
+        await memoryDomain.createMemories([memory], pluginConfig);
+        const second = (await memoryDomain.createMemories([memory], pluginConfig))._unsafeUnwrap();
+
+        expect(second.saved).toEqual([]);
+        expect(second.skipped).toEqual([memory]);
+      });
+
+      it("reports mixed new and duplicate", async () => {
+        const dup = { date: "2024-06-15", text: "Weather: Sunny" };
+        await memoryDomain.createMemories([dup], pluginConfig);
+        const result = (
+          await memoryDomain.createMemories(
+            [dup, { date: "2024-06-16", text: "Rain" }],
+            pluginConfig,
+          )
+        )._unsafeUnwrap();
+
+        expect(result.saved.map((m) => m.text)).toEqual(["Rain"]);
+        expect(result.skipped).toEqual([dup]);
+      });
+
+      it("counts externalId upsert as saved with same id", async () => {
+        const memory = { date: "2024-06-15", text: "Standup", externalId: "gcal-1" };
+        const first = (await memoryDomain.createMemories([memory], pluginConfig))._unsafeUnwrap();
+        const second = (
+          await memoryDomain.createMemories([{ ...memory, text: "Standup 2" }], pluginConfig)
+        )._unsafeUnwrap();
+
+        expect(second.skipped).toEqual([]);
+        expect(second.saved).toHaveLength(1);
+        expect(second.saved[0].id).toBe(first.saved[0].id);
+        expect(second.saved[0].text).toBe("Standup 2");
+      });
+
+      it("returns empty result for empty input", async () => {
+        const result = await memoryDomain.createMemories([]);
+        expect(result._unsafeUnwrap()).toEqual({ saved: [], skipped: [] });
+      });
+    });
+
+    describe("editMemories", () => {
+      const seed = async () => {
+        await harness.db
+          .insertInto("memories")
+          .values([
+            { id: 1, text: "One", date: "2024-06-15" },
+            { id: 2, text: "Two", date: "2024-06-15" },
+            { id: 3, text: "Three", date: "2024-06-16" },
+          ])
+          .execute();
+      };
+
+      it("reports updated and not_found in input order", async () => {
+        await seed();
+        const result = (
+          await memoryDomain.editMemories([
+            { id: 99, text: "Ghost" },
+            { id: 1, text: "Edited" },
+          ])
+        )._unsafeUnwrap();
+
+        expect(result).toEqual([
+          { id: 99, status: "not_found" },
+          { id: 1, status: "updated" },
+        ]);
+        const row = await harness.db
+          .selectFrom("memories")
+          .select("text")
+          .where("id", "=", 1)
+          .executeTakeFirstOrThrow();
+        expect(row.text).toBe("Edited");
+      });
+
+      it("marks unique violation failed while later edit still succeeds", async () => {
+        await seed();
+        await harness.db
+          .updateTable("memories")
+          .set({ source: "s" })
+          .where("id", "in", [1, 2, 3])
+          .execute();
+        const result = (
+          await memoryDomain.editMemories([
+            { id: 1, text: "Two" },
+            { id: 3, text: "Fine" },
+          ])
+        )._unsafeUnwrap();
+
+        expect(result).toEqual([
+          { id: 1, status: "failed" },
+          { id: 3, status: "updated" },
+        ]);
+      });
+
+      it("sets date to null", async () => {
+        await seed();
+        const result = (await memoryDomain.editMemories([{ id: 1, date: null }]))._unsafeUnwrap();
+
+        expect(result).toEqual([{ id: 1, status: "updated" }]);
+        const row = await harness.db
+          .selectFrom("memories")
+          .select(["date", "text"])
+          .where("id", "=", 1)
+          .executeTakeFirstOrThrow();
+        expect(row.date).toBeNull();
+        expect(row.text).toBe("One");
+      });
+
+      it("returns empty result for empty input", async () => {
+        expect((await memoryDomain.editMemories([]))._unsafeUnwrap()).toEqual([]);
+      });
+    });
+
+    describe("deleteMemories", () => {
+      it("reports deleted and not_found in input order", async () => {
+        await harness.db
+          .insertInto("memories")
+          .values([
+            { id: 1, text: "One", date: null },
+            { id: 2, text: "Two", date: null },
+          ])
+          .execute();
+
+        const result = (await memoryDomain.deleteMemories([2, 42, 1]))._unsafeUnwrap();
+
+        expect(result).toEqual([
+          { id: 2, status: "deleted" },
+          { id: 42, status: "not_found" },
+          { id: 1, status: "deleted" },
+        ]);
+        expect(await harness.db.selectFrom("memories").selectAll().execute()).toHaveLength(0);
+      });
+
+      it("returns empty result for empty input", async () => {
+        expect((await memoryDomain.deleteMemories([]))._unsafeUnwrap()).toEqual([]);
+      });
+    });
+
     describe("updateMemories", () => {
       const pluginConfig = { pluginName: "test-plugin", id: 1 } as PluginConfig;
 
