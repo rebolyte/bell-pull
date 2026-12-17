@@ -411,6 +411,17 @@ describe("Memory Domain", () => {
         expect(second.saved[0].text).toBe("Standup 2");
       });
 
+      it("skips no-externalId duplicate even when externalId row shares date and text", async () => {
+        const plain = { date: "2024-06-15", text: "Same" };
+        await memoryDomain.createMemories([plain], pluginConfig);
+        const result = (
+          await memoryDomain.createMemories([{ ...plain, externalId: "x-1" }, plain], pluginConfig)
+        )._unsafeUnwrap();
+
+        expect(result.saved).toHaveLength(1);
+        expect(result.skipped).toEqual([plain]);
+      });
+
       it("returns empty result for empty input", async () => {
         const result = await memoryDomain.createMemories([]);
         expect(result._unsafeUnwrap()).toEqual({ saved: [], skipped: [] });
@@ -482,6 +493,18 @@ describe("Memory Domain", () => {
           .executeTakeFirstOrThrow();
         expect(row.date).toBeNull();
         expect(row.text).toBe("One");
+      });
+
+      it("marks edit with neither text nor date failed while later edits still run", async () => {
+        await seed();
+        const result = (
+          await memoryDomain.editMemories([{ id: 1 }, { id: 2, text: "Fine" }])
+        )._unsafeUnwrap();
+
+        expect(result).toEqual([
+          { id: 1, status: "failed" },
+          { id: 2, status: "updated" },
+        ]);
       });
 
       it("returns empty result for empty input", async () => {

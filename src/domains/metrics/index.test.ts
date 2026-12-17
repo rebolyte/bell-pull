@@ -70,6 +70,15 @@ describe("Metrics Domain", () => {
       expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
     });
 
+    it("counts unique keys when batch has duplicates", async () => {
+      const result = await metrics.record([
+        { date: "2024-06-15", metric: "steps", value: 1, source: "a" },
+        { date: "2024-06-15", metric: "steps", value: 2, source: "a" },
+        { date: "2024-06-15", metric: "steps", value: 3, source: "b" },
+      ]);
+      expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
+    });
+
     it("upserts within a multi-row batch", async () => {
       await metrics.record([
         { date: "2024-06-15", metric: "steps", value: 1, unit: "count", source: "a" },

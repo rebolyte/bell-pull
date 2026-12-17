@@ -50,8 +50,11 @@ const record =
         .execute(),
       dbError("Failed to record metrics"),
     ).map(() => {
-      log.info`Recorded ${entries.length} metrics`;
-      return { recorded: entries.length };
+      const recorded = R.uniqueBy(entries, (e) =>
+        JSON.stringify([e.date, e.metric, e.source]),
+      ).length;
+      log.info`Recorded ${recorded} metrics`;
+      return { recorded };
     });
   };
 

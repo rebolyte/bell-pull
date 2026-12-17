@@ -188,9 +188,9 @@ export type DeleteMemoryResult = { id: number; status: "deleted" | "not_found" }
 const dedupeKey = (date: string | null | undefined, text: string) =>
   JSON.stringify([date ?? null, text]);
 
-const findSkipped = (inputs: LLMCreateMemory[], saved: SavedMemory[]): LLMCreateMemory[] => {
-  const savedKeys = new Set(saved.map((m) => dedupeKey(m.date, m.text)));
-  return inputs.filter((m) => !m.externalId && !savedKeys.has(dedupeKey(m.date, m.text)));
+const findSkipped = (inputs: LLMCreateMemory[], inserted: SavedMemory[]): LLMCreateMemory[] => {
+  const insertedKeys = new Set(inserted.map((m) => dedupeKey(m.date, m.text)));
+  return inputs.filter((m) => !insertedKeys.has(dedupeKey(m.date, m.text)));
 };
 
 const createMemories =
@@ -247,10 +247,13 @@ const createMemories =
             .execute();
 
     return ResultAsync.fromPromise(
-      upsertWithExtId().then(async (a) => [...a, ...(await insertWithoutExtId())]),
+      upsertWithExtId().then(async (upserted) => {
+        const inserted = await insertWithoutExtId();
+        return { saved: [...upserted, ...inserted], inserted };
+      }),
       dbError("Failed to create memories"),
-    ).map((saved) => {
-      const skipped = findSkipped(memories, saved);
+    ).map(({ saved, inserted }) => {
+      const skipped = findSkipped(withoutExtId, inserted);
       log.info(`Saved ${saved.length} memories, skipped ${skipped.length}`, {
         saved,
         skipped,
