@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { parseToResult } from "../../utils/validate.ts";
 
 export const CronLogState = { OK: 0, ERROR: 1 } as const;

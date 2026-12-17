@@ -48,7 +48,7 @@ For services with public feeds or simple API keys. Uses cron jobs to fetch perio
 
 ```typescript
 // src/plugins/letterboxd/index.ts
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import type { Plugin } from "../../types/index.ts";
@@ -90,14 +90,17 @@ export const myPlugin: Plugin<MyConfig> = {
               .andThen((items) =>
                 ResultAsync.combine(
                   items.map((item) =>
-                    memory.updateMemories({
-                      memories: [{ date: item.date, text: item.text }],
-                      editMemories: [],
-                      deleteMemories: [],
-                      response: "",
-                    }, pluginConfig)
+                    memory.updateMemories(
+                      {
+                        memories: [{ date: item.date, text: item.text }],
+                        editMemories: [],
+                        deleteMemories: [],
+                        response: "",
+                      },
+                      pluginConfig,
+                    ),
                   ),
-                ).map(() => ({ synced: items.length }))
+                ).map(() => ({ synced: items.length })),
               );
           });
       },
@@ -186,16 +189,14 @@ export const myOAuthPlugin: Plugin<MyOAuthConfig> = {
       name: `${NAME}-sync`,
       schedule: config?.syncSchedule ?? "0 */6 * * *",
       run: (container, job) => {
-        return container.plugins
-          .getConfig<MyOAuthConfig>(NAME)
-          .andThen((pluginConfig) => {
-            if (!pluginConfig) {
-              return errAsync(appError("plugin", `[${job.name}] Not configured`));
-            }
-            return getValidToken(container, pluginConfig)
-              .andThen((accessToken) => fetchWithToken(accessToken))
-              .andThen((data) => storeAsMemories(data, pluginConfig, container));
-          });
+        return container.plugins.getConfig<MyOAuthConfig>(NAME).andThen((pluginConfig) => {
+          if (!pluginConfig) {
+            return errAsync(appError("plugin", `[${job.name}] Not configured`));
+          }
+          return getValidToken(container, pluginConfig)
+            .andThen((accessToken) => fetchWithToken(accessToken))
+            .andThen((data) => storeAsMemories(data, pluginConfig, container));
+        });
       },
     },
   ],
@@ -210,7 +211,7 @@ For receiving data via HTTP POST (iOS Shortcuts, webhooks, etc.). Uses API key a
 
 ```typescript
 // src/plugins/apple-health/index.ts
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import { errAsync, okAsync } from "neverthrow";
 import type { Plugin } from "../../types/index.ts";

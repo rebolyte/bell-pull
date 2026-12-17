@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { errAsync, okAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
 import { appError } from "../../errors.ts";
@@ -68,15 +68,11 @@ const summarizeSleep = (stages: SleepStage[]): SleepSummary => {
   };
 };
 
-const formatHealthSummary = (
-  data: HealthPayload["data"],
-  sleep: SleepSummary | null,
-): string => {
+const formatHealthSummary = (data: HealthPayload["data"], sleep: SleepSummary | null): string => {
   const parts: string[] = [];
 
   if (data.steps) parts.push(`${data.steps.toLocaleString()} steps`);
-  if (data.activeEnergy)
-    parts.push(`${Math.round(data.activeEnergy)} active cal`);
+  if (data.activeEnergy) parts.push(`${Math.round(data.activeEnergy)} active cal`);
   if (data.exerciseMinutes) parts.push(`${data.exerciseMinutes} min exercise`);
   if (data.standMinutes) parts.push(`${data.standMinutes} min standing`);
   if (sleep) {
@@ -95,14 +91,8 @@ const toMetricEntries = (
   date: string,
   pluginId?: number,
 ): MetricEntry[] => {
-  const e = (
-    metric: string,
-    value: number | undefined,
-    unit: string,
-  ): MetricEntry | null =>
-    value != null
-      ? { date, metric, value, unit, source: NAME, sourcePluginId: pluginId }
-      : null;
+  const e = (metric: string, value: number | undefined, unit: string): MetricEntry | null =>
+    value != null ? { date, metric, value, unit, source: NAME, sourcePluginId: pluginId } : null;
 
   return [
     e("steps", data.steps, "count"),
@@ -165,12 +155,7 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
             : null;
           const summary = formatHealthSummary(payload.data, sleep);
 
-          const metricEntries = toMetricEntries(
-            payload.data,
-            sleep,
-            date,
-            pluginConfig.id,
-          );
+          const metricEntries = toMetricEntries(payload.data, sleep, date, pluginConfig.id);
 
           return memory
             .updateMemories(
@@ -207,8 +192,8 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
     <div class="custom-section">
       <h3>iOS Shortcut Setup</h3>
       <p>
-        POST health data to <code>/api/plugins/apple-health/ingest</code> with
-        header <code>x-api-key</code> set to your API key.
+        POST health data to <code>/api/plugins/apple-health/ingest</code> with header{" "}
+        <code>x-api-key</code> set to your API key.
       </p>
       <details>
         <summary>Example payload</summary>

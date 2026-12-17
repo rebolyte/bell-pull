@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { FileMigrationProvider, Migrator } from "kysely";
-import { parseArgs } from "@std/cli/parse-args";
+import { parseArgs } from "node:util";
 import { createDatabase } from "./src/services/database.ts";
 import { createConfig } from "./src/services/config.ts";
 
@@ -15,25 +15,27 @@ async function runMigration() {
       fs,
       path,
       // This needs to be an absolute path.
-      migrationFolder: path.join(Deno.cwd(), "migrations"),
+      migrationFolder: path.join(process.cwd(), "migrations"),
     }),
   });
 
-  const flags = parseArgs(Deno.args, {
-    boolean: ["help"],
-    string: ["direction"],
-    alias: { h: "help", d: "direction" },
-    default: { direction: "latest" },
+  const { values: flags, positionals } = parseArgs({
+    args: process.argv.slice(2),
+    options: {
+      help: { type: "boolean", short: "h" },
+      direction: { type: "string", short: "d", default: "latest" },
+    },
+    allowPositionals: true,
   });
 
   if (flags.help) {
-    console.log("Usage: deno run -A migrate.ts [direction]");
+    console.log("Usage: bun migrate.ts [direction]");
     console.log("Directions: latest (default), up, down");
-    Deno.exit(0);
+    process.exit(0);
   }
 
   // Handle positional arg if flag not provided
-  const direction = flags._[0] || flags.direction;
+  const direction = positionals[0] || flags.direction;
 
   let result;
 
@@ -52,7 +54,7 @@ async function runMigration() {
       break;
     default:
       console.error(`Unknown direction: ${direction}`);
-      Deno.exit(1);
+      process.exit(1);
   }
 
   const { error, results } = result;
@@ -68,7 +70,7 @@ async function runMigration() {
   if (error) {
     console.error("failed to migrate");
     console.error(error);
-    Deno.exit(1);
+    process.exit(1);
   }
 
   await db.destroy();

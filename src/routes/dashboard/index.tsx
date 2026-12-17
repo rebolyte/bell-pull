@@ -9,10 +9,7 @@ import { extractFieldsFromSchema } from "../../services/config-schema.ts";
 
 type DashboardEnv = HonoEnv & { Variables: { plugins: Plugin[] } };
 
-const getPluginsList = async (
-  container: Container,
-  plugins: Plugin[],
-): Promise<PluginInfo[]> => {
+const getPluginsList = async (container: Container, plugins: Plugin[]): Promise<PluginInfo[]> => {
   const configsResult = await container.plugins.listConfigs();
   const configs = configsResult.isOk() ? configsResult.value : [];
 

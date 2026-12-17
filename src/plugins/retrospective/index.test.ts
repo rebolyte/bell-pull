@@ -1,6 +1,5 @@
-import { describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
-import { assertSpyCalls } from "@std/testing/mock";
+import { describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { DateTime } from "luxon";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
 import { sendWeeklyRetrospective } from "./index.ts";
@@ -17,9 +16,10 @@ describe("Weekly Retrospective", () => {
     try {
       const today = DateTime.fromISO("2024-06-15", { zone: "utc" });
 
-      await h.container.db.insertInto("memories").values([
-        { text: "Watched: The Holdovers", date: "2024-06-12" },
-      ]).execute();
+      await h.container.db
+        .insertInto("memories")
+        .values([{ text: "Watched: The Holdovers", date: "2024-06-12" }])
+        .execute();
 
       await h.container.metrics.record([
         {
@@ -46,11 +46,11 @@ describe("Weekly Retrospective", () => {
       );
 
       expect(result.isOk()).toBe(true);
-      assertSpyCalls(h.mockAnthropic.streamSpy, 1);
+      expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(1);
 
-      const prompt =
-        (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
-          .messages[0].content as string;
+      const prompt = (
+        h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] }
+      ).messages[0].content as string;
       expect(prompt).toContain("steps:");
       expect(prompt).toContain("Watched: The Holdovers");
 
@@ -58,10 +58,7 @@ describe("Weekly Retrospective", () => {
         { chatId: "test-chat-123", text: "*Week in Review*\nA solid week overall." },
       ]);
 
-      const memories = await h.container.db
-        .selectFrom("memories")
-        .selectAll()
-        .execute();
+      const memories = await h.container.db.selectFrom("memories").selectAll().execute();
       const retro = memories.find((m) => m.text.startsWith("Weekly review:"));
       expect(retro).toBeDefined();
       expect(retro!.date).toBe("2024-06-15");
@@ -87,9 +84,9 @@ describe("Weekly Retrospective", () => {
 
       expect(result.isOk()).toBe(true);
 
-      const prompt =
-        (h.mockAnthropic.streamSpy.calls[0].args[0] as { messages: { content?: string }[] })
-          .messages[0].content as string;
+      const prompt = (
+        h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] }
+      ).messages[0].content as string;
       expect(prompt).toContain("No metrics data");
     } finally {
       await h.cleanup();
@@ -103,10 +100,7 @@ describe("Weekly Retrospective", () => {
     });
 
     try {
-      const result = await sendWeeklyRetrospective(
-        makeMockBot(h.mockApi),
-        h.container,
-      );
+      const result = await sendWeeklyRetrospective(makeMockBot(h.mockApi), h.container);
 
       expect(result.isErr()).toBe(true);
       expect(result._unsafeUnwrapErr().message).toContain("No chat ID");
@@ -122,15 +116,11 @@ describe("Weekly Retrospective", () => {
 
     try {
       const today = DateTime.fromISO("2024-06-15", { zone: "utc" });
-      await sendWeeklyRetrospective(
-        makeMockBot(h.mockApi),
-        h.container,
-        "test-chat-123",
-        today,
-      );
+      await sendWeeklyRetrospective(makeMockBot(h.mockApi), h.container, "test-chat-123", today);
 
-      const history = (await h.container.messages.getChatHistory({ chatId: "test-chat-123" }))
-        ._unsafeUnwrap();
+      const history = (
+        await h.container.messages.getChatHistory({ chatId: "test-chat-123" })
+      )._unsafeUnwrap();
       expect(history[0]).toMatchObject({ isBot: true, message: "Weekly summary here." });
     } finally {
       await h.cleanup();

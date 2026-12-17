@@ -76,7 +76,7 @@ const fetchProjects = (
         log.error`TickTick projects API error: ${res.status} ${text}`;
         throw new Error(`Projects API error: ${res.status}`);
       }
-      return res.json();
+      return res.json() as Promise<TickTickProject[]>;
     }),
     pluginError("TickTick projects fetch failed"),
   );
@@ -95,7 +95,7 @@ const fetchProjectData = (
         log.error`TickTick project data API error: ${res.status} ${text}`;
         throw new Error(`Project data API error: ${res.status}`);
       }
-      return res.json();
+      return res.json() as Promise<TickTickProjectData>;
     }),
     pluginError("TickTick project data fetch failed"),
   ).map((data: TickTickProjectData) => data.tasks ?? []);
@@ -119,17 +119,15 @@ const discoverInboxId = (
         log.error`TickTick create task API error: ${res.status} ${text}`;
         throw new Error(`Create task API error: ${res.status}`);
       }
-      return res.json();
+      return res.json() as Promise<{ id: string; projectId: string }>;
     }),
     pluginError("TickTick discover inbox failed"),
   ).andThen((task: { id: string; projectId: string }) =>
     ResultAsync.fromPromise(
       fetch(
-        `${API_BASE}/project/${encodeURIComponent(task.projectId)}/task/${
-          encodeURIComponent(
-            task.id,
-          )
-        }`,
+        `${API_BASE}/project/${encodeURIComponent(task.projectId)}/task/${encodeURIComponent(
+          task.id,
+        )}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -142,7 +140,7 @@ const discoverInboxId = (
         }
       }),
       pluginError("TickTick delete test task failed"),
-    ).map(() => task.projectId)
+    ).map(() => task.projectId),
   );
 
 const priorityLabel = (priority: number): string => {
@@ -186,30 +184,28 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
       return plugins
         .requireConfig(NAME, configSchema)
         .andThen((pluginConfig) => {
-          return getValidToken(container, pluginConfig).andThen(
-            (accessToken) => {
-              const existing = pluginConfig.config as Record<string, unknown>;
-              const maybeDiscover = pluginConfig.config.inboxProjectId
-                ? okAsync(pluginConfig.config.inboxProjectId)
-                : discoverInboxId(accessToken, log).andThen((inboxId) =>
+          return getValidToken(container, pluginConfig).andThen((accessToken) => {
+            const existing = pluginConfig.config as Record<string, unknown>;
+            const maybeDiscover = pluginConfig.config.inboxProjectId
+              ? okAsync(pluginConfig.config.inboxProjectId)
+              : discoverInboxId(accessToken, log).andThen((inboxId) =>
                   plugins
                     .setConfig(NAME, { ...existing, inboxProjectId: inboxId })
-                    .map(() => inboxId)
+                    .map(() => inboxId),
                 );
-              return maybeDiscover.andThen((inboxProjectId) =>
-                fetchProjects(accessToken, log).map((allProjects) => ({
-                  pluginConfig: {
-                    ...pluginConfig,
-                    config: {
-                      ...pluginConfig.config,
-                      inboxProjectId: inboxProjectId ?? pluginConfig.config.inboxProjectId,
-                    },
-                  } as PluginConfig<TickTickConfig>,
-                  allProjects,
-                }))
-              );
-            },
-          );
+            return maybeDiscover.andThen((inboxProjectId) =>
+              fetchProjects(accessToken, log).map((allProjects) => ({
+                pluginConfig: {
+                  ...pluginConfig,
+                  config: {
+                    ...pluginConfig.config,
+                    inboxProjectId: inboxProjectId ?? pluginConfig.config.inboxProjectId,
+                  },
+                } as PluginConfig<TickTickConfig>,
+                allProjects,
+              })),
+            );
+          });
         })
         .match(
           ({ pluginConfig, allProjects }) => {
@@ -223,20 +219,18 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
                   hx-target="#ticktick-projects"
                   hx-swap="innerHTML"
                 >
-                  {inboxId
-                    ? (
-                      <label style="display: block; margin: 0.5rem 0;">
-                        <input
-                          type="checkbox"
-                          name="projectId"
-                          value={inboxId}
-                          checked={selected.includes(inboxId)}
-                          style="margin-right: 0.5rem;"
-                        />
-                        Inbox
-                      </label>
-                    )
-                    : null}
+                  {inboxId ? (
+                    <label style="display: block; margin: 0.5rem 0;">
+                      <input
+                        type="checkbox"
+                        name="projectId"
+                        value={inboxId}
+                        checked={selected.includes(inboxId)}
+                        style="margin-right: 0.5rem;"
+                      />
+                      Inbox
+                    </label>
+                  ) : null}
                   {allProjects.map((project) => (
                     <label style="display: block; margin: 0.5rem 0;">
                       <input
@@ -258,9 +252,7 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
           },
           (error) => {
             log.error`[${NAME}] Failed to fetch projects: ${error.message}`;
-            return c.html(
-              <div class="error">Failed to load projects: {error.message}</div>,
-            );
+            return c.html(<div class="error">Failed to load projects: {error.message}</div>);
           },
         );
     });
@@ -300,20 +292,18 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
                   hx-target="#ticktick-projects"
                   hx-swap="innerHTML"
                 >
-                  {inboxId
-                    ? (
-                      <label style="display: block; margin: 0.5rem 0;">
-                        <input
-                          type="checkbox"
-                          name="projectId"
-                          value={inboxId}
-                          checked={selectedIds.includes(inboxId)}
-                          style="margin-right: 0.5rem;"
-                        />
-                        Inbox
-                      </label>
-                    )
-                    : null}
+                  {inboxId ? (
+                    <label style="display: block; margin: 0.5rem 0;">
+                      <input
+                        type="checkbox"
+                        name="projectId"
+                        value={inboxId}
+                        checked={selectedIds.includes(inboxId)}
+                        style="margin-right: 0.5rem;"
+                      />
+                      Inbox
+                    </label>
+                  ) : null}
                   {allProjects.map((project) => (
                     <label style="display: block; margin: 0.5rem 0;">
                       <input
@@ -335,26 +325,20 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
           },
           (error) => {
             log.error`[${NAME}] Failed to save projects: ${error.message}`;
-            return c.html(
-              <div class="error">Failed to save projects: {error.message}</div>,
-            );
+            return c.html(<div class="error">Failed to save projects: {error.message}</div>);
           },
         );
     });
   },
   settingsUI: (config) => (
     <div class="custom-section" id="ticktick-projects">
-      {config.accessToken
-        ? (
-          <div
-            hx-get={`/api/plugins/${NAME}/projects`}
-            hx-trigger="load"
-            hx-swap="innerHTML"
-          >
-            Loading projects...
-          </div>
-        )
-        : <p>Connect to TickTick first.</p>}
+      {config.accessToken ? (
+        <div hx-get={`/api/plugins/${NAME}/projects`} hx-trigger="load" hx-swap="innerHTML">
+          Loading projects...
+        </div>
+      ) : (
+        <p>Connect to TickTick first.</p>
+      )}
     </div>
   ),
   cronJobs: (config) => [
@@ -364,69 +348,65 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
       run: (container, job) => {
         const { log, memory, plugins } = container;
 
-        return plugins
-          .requireConfig(NAME, configSchema)
-          .andThen((pluginConfig) => {
-            return getValidToken(container, pluginConfig)
-              .andThen((accessToken) =>
-                fetchProjects(accessToken, log).andThen((allProjects) => {
-                  const selected = pluginConfig.config.selectedProjects;
-                  const inboxId = pluginConfig.config.inboxProjectId;
-                  const idsToFetch = selected?.length ? selected : allProjects.map((p) => p.id);
-                  const projectMap = new Map(
-                    allProjects.map((p) => [p.id, p.name]),
+        return plugins.requireConfig(NAME, configSchema).andThen((pluginConfig) => {
+          return getValidToken(container, pluginConfig)
+            .andThen((accessToken) =>
+              fetchProjects(accessToken, log).andThen((allProjects) => {
+                const selected = pluginConfig.config.selectedProjects;
+                const inboxId = pluginConfig.config.inboxProjectId;
+                const idsToFetch = selected?.length ? selected : allProjects.map((p) => p.id);
+                const projectMap = new Map(allProjects.map((p) => [p.id, p.name]));
+                if (inboxId) {
+                  projectMap.set(inboxId, "Inbox");
+                }
+                return ResultAsync.combine(
+                  idsToFetch.map((id) => fetchProjectData(accessToken, id, log)),
+                ).map((taskArrays) =>
+                  taskArrays
+                    .flat()
+                    .filter((t) => t.status === 0)
+                    .map((t) => ({
+                      task: t,
+                      projectName: projectMap.get(t.projectId) ?? "",
+                    })),
+                );
+              }),
+            )
+            .andTee((tasks) => {
+              log.info`[${job.name}] Fetched ${tasks.length} incomplete tasks`;
+            })
+            .andThen((tasks) =>
+              ResultAsync.combine(
+                tasks.map(({ task, projectName }) => {
+                  const date = task.dueDate
+                    ? (DateTime.fromISO(task.dueDate).toISODate() ?? null)
+                    : null;
+                  const tag = projectName ? toTag(projectName) : null;
+                  return memory.updateMemories(
+                    {
+                      memories: [
+                        {
+                          date,
+                          text: formatTask(task),
+                          tags: tag ? [tag] : undefined,
+                          externalId: task.id,
+                          original: JSON.stringify(task),
+                        },
+                      ],
+                      editMemories: [],
+                      deleteMemories: [],
+                    },
+                    pluginConfig,
                   );
-                  if (inboxId) {
-                    projectMap.set(inboxId, "Inbox");
-                  }
-                  return ResultAsync.combine(
-                    idsToFetch.map((id) => fetchProjectData(accessToken, id, log)),
-                  ).map((taskArrays) =>
-                    taskArrays
-                      .flat()
-                      .filter((t) => t.status === 0)
-                      .map((t) => ({
-                        task: t,
-                        projectName: projectMap.get(t.projectId) ?? "",
-                      }))
-                  );
-                })
+                }),
               )
-              .andTee((tasks) => {
-                log.info`[${job.name}] Fetched ${tasks.length} incomplete tasks`;
-              })
-              .andThen((tasks) =>
-                ResultAsync.combine(
-                  tasks.map(({ task, projectName }) => {
-                    const date = task.dueDate
-                      ? (DateTime.fromISO(task.dueDate).toISODate() ?? null)
-                      : null;
-                    const tag = projectName ? toTag(projectName) : null;
-                    return memory.updateMemories(
-                      {
-                        memories: [
-                          {
-                            date,
-                            text: formatTask(task),
-                            tags: tag ? [tag] : undefined,
-                            externalId: task.id,
-                            original: JSON.stringify(task),
-                          },
-                        ],
-                        editMemories: [],
-                        deleteMemories: [],
-                      },
-                      pluginConfig,
-                    );
-                  }),
-                )
-                  .andThen(() => {
-                    const currentIds = tasks.map(({ task }) => task.id);
-                    return memory.removeStaleMemories(NAME, currentIds);
-                  })
-                  .map(() => ({ synced: tasks.length }))
-              );
-          });
+                .andThen(() => {
+                  const currentIds = tasks.map(({ task }) => task.id);
+                  return memory.removeStaleMemories(NAME, currentIds);
+                })
+                .map(() => ({ synced: tasks.length })),
+            );
+        });
       },
     },
   ],

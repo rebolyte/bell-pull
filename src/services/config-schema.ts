@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 
 export const secret = <T extends z.ZodTypeAny>(schema: T): T =>
   schema.describe("field:secret") as T;

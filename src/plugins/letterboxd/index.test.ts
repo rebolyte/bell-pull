@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, afterEach, beforeAll, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { DateTime } from "luxon";
 import { mswMock, withHandlers } from "../../../tests/fixtures/mocks/server.ts";
 import {
@@ -26,9 +26,10 @@ describe("Letterboxd Cron Job", () => {
   };
 
   const runCronJob = (h: Awaited<ReturnType<typeof createTestHarness>>) => {
-    const cronJobs = typeof letterboxdPlugin.cronJobs === "function"
-      ? letterboxdPlugin.cronJobs({ username: "testuser" } as any)
-      : letterboxdPlugin.cronJobs!;
+    const cronJobs =
+      typeof letterboxdPlugin.cronJobs === "function"
+        ? letterboxdPlugin.cronJobs({ username: "testuser" } as any)
+        : letterboxdPlugin.cronJobs!;
     const cronJob = cronJobs[0];
     return cronJob.run(h.container, { name: "test", schedule: "" });
   };
@@ -42,10 +43,7 @@ describe("Letterboxd Cron Job", () => {
       if (!result.isOk()) console.error("cron err", result.error);
       expect(result.isOk()).toBe(true);
 
-      const memories = await h.container.db
-        .selectFrom("memories")
-        .selectAll()
-        .execute();
+      const memories = await h.container.db.selectFrom("memories").selectAll().execute();
 
       expect(memories).toHaveLength(1);
       expect(memories[0].text).toContain("Watched: The Brutalist");
@@ -56,11 +54,13 @@ describe("Letterboxd Cron Job", () => {
 
   it("uses watchedDate as memory date", async () => {
     const watchedDate = DateTime.now().minus({ days: 3 }).toISODate()!;
-    withHandlers(letterboxdWithItems({
-      title: "Nosferatu, 2024",
-      link: "https://letterboxd.com/user/film/nosferatu-2024/",
-      watchedDate,
-    }));
+    withHandlers(
+      letterboxdWithItems({
+        title: "Nosferatu, 2024",
+        link: "https://letterboxd.com/user/film/nosferatu-2024/",
+        watchedDate,
+      }),
+    );
     const h = await createTestHarness();
     try {
       await setupPlugin(h);
@@ -76,11 +76,13 @@ describe("Letterboxd Cron Job", () => {
 
   it("falls back to pubDate when watchedDate absent", async () => {
     const pubDate = DateTime.now().toRFC2822();
-    withHandlers(letterboxdWithItems({
-      title: "Anora, 2024",
-      link: "https://letterboxd.com/user/film/anora/",
-      pubDate,
-    }));
+    withHandlers(
+      letterboxdWithItems({
+        title: "Anora, 2024",
+        link: "https://letterboxd.com/user/film/anora/",
+        pubDate,
+      }),
+    );
     const h = await createTestHarness();
     try {
       await setupPlugin(h);
@@ -95,11 +97,13 @@ describe("Letterboxd Cron Job", () => {
   });
 
   it("includes content snippet in memory text", async () => {
-    withHandlers(letterboxdWithItems({
-      title: "Dune, 2021",
-      link: "https://letterboxd.com/user/film/dune-2021/",
-      contentSnippet: "Incredible visuals",
-    }));
+    withHandlers(
+      letterboxdWithItems({
+        title: "Dune, 2021",
+        link: "https://letterboxd.com/user/film/dune-2021/",
+        contentSnippet: "Incredible visuals",
+      }),
+    );
     const h = await createTestHarness();
     try {
       await setupPlugin(h);
@@ -129,11 +133,13 @@ describe("Letterboxd Cron Job", () => {
 
   it("filters out old entries", async () => {
     const oldDate = DateTime.now().minus({ days: 5 }).toRFC2822();
-    withHandlers(letterboxdWithItems({
-      title: "Old Film, 2020",
-      link: "https://letterboxd.com/user/film/old-film/",
-      pubDate: oldDate,
-    }));
+    withHandlers(
+      letterboxdWithItems({
+        title: "Old Film, 2020",
+        link: "https://letterboxd.com/user/film/old-film/",
+        pubDate: oldDate,
+      }),
+    );
     const h = await createTestHarness();
     try {
       await setupPlugin(h);

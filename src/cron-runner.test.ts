@@ -1,5 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, afterEach, beforeAll, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import cron from "node-cron";
 import { ResultAsync } from "neverthrow";
 import { registerPluginCrons, scheduleCron } from "./cron-runner.ts";
@@ -99,7 +99,7 @@ describe("cron-runner", () => {
       await registerPluginCrons(plugin, h.container);
 
       const { PluginsRpcService } = await import("./services/plugins-rpc.ts");
-      // deno-lint-ignore no-explicit-any
+      // oxlint-disable-next-line typescript/no-explicit-any
       const rpc = new PluginsRpcService(h.container, [plugin as Plugin<any>]);
       const result = await rpc.setPluginConfig("rpc-plugin", {
         "rpc-job-schedule": "30 6 * * *",

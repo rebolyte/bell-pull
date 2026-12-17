@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { DateTime } from "luxon";
 import Parser from "rss-parser";
 import { okAsync, ResultAsync } from "neverthrow";
@@ -56,7 +56,7 @@ const fetchRecentDiary = (
           watchedDate: itemAny.watchedDate ?? itemAny["letterboxd:watchedDate"] ?? null,
           contentSnippet: item.contentSnippet,
         };
-      })
+      }),
   );
 };
 
@@ -73,52 +73,52 @@ export const letterboxdPlugin: Plugin<LetterboxdConfig, PluginDeps> = {
       run: (container, job) => {
         const { log, memory, plugins } = container;
 
-        return plugins
-          .requireConfig(NAME, configSchema)
-          .andThen((pluginConfig) => {
-            const { username } = pluginConfig.config;
+        return plugins.requireConfig(NAME, configSchema).andThen((pluginConfig) => {
+          const { username } = pluginConfig.config;
 
-            return fetchRecentDiary(username)
-              .andTee((entries) => {
-                log.info`[${job.name}] Fetched ${entries.length} diary entries`;
-              })
-              .andThen((entries) => {
-                const yesterday = DateTime.now().minus({ days: 1 }).startOf("day");
-                const recentEntries = entries.filter((entry) => {
-                  const entryDate = DateTime.fromRFC2822(entry.pubDate);
-                  return entryDate >= yesterday;
-                });
+          return fetchRecentDiary(username)
+            .andTee((entries) => {
+              log.info`[${job.name}] Fetched ${entries.length} diary entries`;
+            })
+            .andThen((entries) => {
+              const yesterday = DateTime.now().minus({ days: 1 }).startOf("day");
+              const recentEntries = entries.filter((entry) => {
+                const entryDate = DateTime.fromRFC2822(entry.pubDate);
+                return entryDate >= yesterday;
+              });
 
-                if (recentEntries.length === 0) {
-                  log.info`[${job.name}] No recent diary entries`;
-                  return okAsync({ synced: 0 });
-                }
+              if (recentEntries.length === 0) {
+                log.info`[${job.name}] No recent diary entries`;
+                return okAsync({ synced: 0 });
+              }
 
-                return ResultAsync.combine(
-                  recentEntries.map((entry) => {
-                    const memoryDate = entry.watchedDate ??
-                      DateTime.fromRFC2822(entry.pubDate).toISODate()!;
-                    const text = entry.contentSnippet
-                      ? `Watched: ${entry.title}. ${entry.contentSnippet}`
-                      : `Watched: ${entry.title}`;
+              return ResultAsync.combine(
+                recentEntries.map((entry) => {
+                  const memoryDate =
+                    entry.watchedDate ?? DateTime.fromRFC2822(entry.pubDate).toISODate()!;
+                  const text = entry.contentSnippet
+                    ? `Watched: ${entry.title}. ${entry.contentSnippet}`
+                    : `Watched: ${entry.title}`;
 
-                    return memory.updateMemories(
-                      {
-                        memories: [{
+                  return memory.updateMemories(
+                    {
+                      memories: [
+                        {
                           date: memoryDate,
                           text,
                           externalId: entry.link || null,
                           original: JSON.stringify(entry),
-                        }],
-                        editMemories: [],
-                        deleteMemories: [],
-                      },
-                      pluginConfig,
-                    );
-                  }),
-                ).map(() => ({ synced: recentEntries.length }));
-              });
-          });
+                        },
+                      ],
+                      editMemories: [],
+                      deleteMemories: [],
+                    },
+                    pluginConfig,
+                  );
+                }),
+              ).map(() => ({ synced: recentEntries.length }));
+            });
+        });
       },
     },
   ],

@@ -1,0 +1,10 @@
+node_modules
+Dockerfile*
+docker-compose*
+.dockerignore
+.git
+.gitignore
+.env
+*.db
+data
+coverage*

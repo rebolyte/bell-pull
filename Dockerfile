@@ -1,17 +1,16 @@
-FROM denoland/deno:alpine-2.6.6
-
+FROM oven/bun:1.4.5-alpine AS base
 WORKDIR /app
 
-# Cache dependencies (optional but speeds up rebuilds)
-COPY deno.json deno.lock* ./
-RUN deno install
+FROM base AS install
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
 
-# Copy source
-COPY . .
-
-# Cache the main module
-RUN deno cache src/main.ts
+FROM base AS release
+COPY --from=install /app/node_modules node_modules
+COPY package.json tsconfig.json migrate.ts ./
+COPY src ./src
+COPY migrations ./migrations
 
 EXPOSE 8000 8001
 
-CMD ["sh", "-c", "deno run --allow-net --allow-env --allow-read --allow-write --allow-import migrate.ts && deno run --allow-net --allow-env --allow-read --allow-write --allow-import src/main.ts"]
+CMD ["sh", "-c", "bun migrate.ts && bun src/main.ts"]

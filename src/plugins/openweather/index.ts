@@ -1,4 +1,4 @@
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 import { DateTime } from "luxon";
 import { ResultAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
@@ -11,8 +11,9 @@ import {
 } from "./schema.ts";
 
 const US_STATE_CODES = new Set(
-  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC"
-    .split(" "),
+  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(
+    " ",
+  ),
 );
 
 // OpenWeather q param requires country for US city+state; "City, ST" without country returns 404.
@@ -43,16 +44,13 @@ const fetchForecast = (
         const text = await response.text();
         throw new Error(`OpenWeather API error: ${response.status} ${text}`);
       }
-      return response.json();
+      return response.json() as Promise<ForecastResponse>;
     }),
     pluginError("OpenWeather API error"),
   );
 };
 
-const filterTodayEntries = (
-  entries: ForecastEntry[],
-  timezone: string,
-): ForecastEntry[] => {
+const filterTodayEntries = (entries: ForecastEntry[], timezone: string): ForecastEntry[] => {
   const today = DateTime.now().setZone(timezone).toFormat("yyyy-MM-dd");
   return R.filter(
     entries,
@@ -65,11 +63,7 @@ const midDescription = (entries: ForecastEntry[]): string => {
   return mid.weather[0]?.description ?? "unknown";
 };
 
-const formatForecast = (
-  data: ForecastResponse,
-  units: string,
-  timezone: string,
-): string => {
+const formatForecast = (data: ForecastResponse, units: string, timezone: string): string => {
   const tempUnit = units === "imperial" ? "F" : "C";
   const todayEntries = filterTodayEntries(data.list, timezone);
 
@@ -122,31 +116,32 @@ export const openweatherPlugin: Plugin<OpenWeatherConfig, PluginDeps> = {
       run: (container) => {
         const { memory, plugins, config } = container;
 
-        return plugins.requireConfig(openweatherPlugin.name, configSchema).andThen(
-          (pluginConfig) => {
+        return plugins
+          .requireConfig(openweatherPlugin.name, configSchema)
+          .andThen((pluginConfig) => {
             const { apiKey, location, units } = pluginConfig.config;
 
-            return fetchForecast(apiKey, location, units)
-              .andThen((data) => {
-                const text = formatForecast(data, units, config.TIMEZONE);
-                const today = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
-                return memory
-                  .updateMemories(
-                    {
-                      memories: [{
+            return fetchForecast(apiKey, location, units).andThen((data) => {
+              const text = formatForecast(data, units, config.TIMEZONE);
+              const today = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
+              return memory
+                .updateMemories(
+                  {
+                    memories: [
+                      {
                         date: today,
                         text,
                         original: JSON.stringify(data),
-                      }],
-                      editMemories: [],
-                      deleteMemories: [],
-                    },
-                    pluginConfig,
-                  )
-                  .map(() => ({ weather: text }));
-              });
-          },
-        );
+                      },
+                    ],
+                    editMemories: [],
+                    deleteMemories: [],
+                  },
+                  pluginConfig,
+                )
+                .map(() => ({ weather: text }));
+            });
+          });
       },
     },
   ],

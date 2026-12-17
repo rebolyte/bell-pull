@@ -57,31 +57,26 @@ export const handleBotError = (
     content: `${DEFAULT_APOLOGY} ${errorMessage}`,
     messagesDomain,
     retry,
-  }).match(
-    () => {},
-    toAppError("unexpected", "Critical: Failed to send error message to user"),
-  );
+  }).match(() => {}, toAppError("unexpected", "Critical: Failed to send error message to user"));
 };
 
-export const sendAndStoreMessage = (
-  {
-    msgCtx,
-    content,
-    senderId = BOT_SENDER_ID,
-    senderName = BOT_SENDER_NAME,
-    messagesDomain,
-    config,
-    retry = withRetry(),
-  }: {
-    msgCtx: Pick<MessageContext, "api" | "chatId">;
-    content: string;
-    senderId?: string;
-    senderName?: string;
-    messagesDomain: MessagesDomain;
-    config?: AppConfig;
-    retry?: RetryFn;
-  },
-): ResultAsync<string[], AppError> => {
+export const sendAndStoreMessage = ({
+  msgCtx,
+  content,
+  senderId = BOT_SENDER_ID,
+  senderName = BOT_SENDER_NAME,
+  messagesDomain,
+  config,
+  retry = withRetry(),
+}: {
+  msgCtx: Pick<MessageContext, "api" | "chatId">;
+  content: string;
+  senderId?: string;
+  senderName?: string;
+  messagesDomain: MessagesDomain;
+  config?: AppConfig;
+  retry?: RetryFn;
+}): ResultAsync<string[], AppError> => {
   // Telegram has a 4096 character limit per message, so we might need to split it
   const MAX_LENGTH = 4000;
 
@@ -116,6 +111,7 @@ export const sendAndStoreMessage = (
         await new Promise((resolve) => setTimeout(resolve, config?.RATE_LIMIT_DELAY_MS ?? 500));
       }
     }, Promise.resolve()),
-    (e) => e instanceof AppError ? e : appError("telegram", "Failed to send message in chunks", e),
+    (e) =>
+      e instanceof AppError ? e : appError("telegram", "Failed to send message in chunks", e),
   ).map(() => chunks);
 };

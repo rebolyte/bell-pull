@@ -1,6 +1,3 @@
-# Deno
-.deno/
-
 # Environment variables
 .env
 .env.local
@@ -28,3 +25,6 @@ build/
 *.db
 
 .claude/settings.local.json
+
+# Bun
+node_modules/

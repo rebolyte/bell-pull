@@ -20,7 +20,7 @@ function execute<T>(
   return fn().catch((error) => {
     if (attempts > 1) {
       return new Promise((r) => setTimeout(r, delayMs)).then(() =>
-        execute(fn, { attempts: attempts - 1, delayMs })
+        execute(fn, { attempts: attempts - 1, delayMs }),
       );
     }
     throw error;

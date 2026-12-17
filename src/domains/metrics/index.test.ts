@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, beforeAll, beforeEach, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { useHarness } from "../../utils/harness.ts";
 import { makeMetricsDomain, type MetricsDomain } from "./index.ts";
 import { silentLogger } from "../../../tests/fixtures/mocks.ts";
@@ -212,24 +212,21 @@ describe("Metrics Domain", () => {
 
   describe("extractMetrics", () => {
     it("extracts recordMetrics tag", () => {
-      const text =
-        `Noted.\n<recordMetrics>[{"metric":"mood","value":8,"unit":"score"}]</recordMetrics>`;
+      const text = `Noted.\n<recordMetrics>[{"metric":"mood","value":8,"unit":"score"}]</recordMetrics>`;
       const result = metrics.extractMetrics(text)._unsafeUnwrap();
       expect(result.toRecord).toEqual([{ metric: "mood", value: 8, unit: "score" }]);
       expect(result.toDelete).toEqual([]);
     });
 
     it("extracts deleteMetrics tag", () => {
-      const text =
-        `Done.\n<deleteMetrics>[{"metric":"weight","date":"2024-06-15"}]</deleteMetrics>`;
+      const text = `Done.\n<deleteMetrics>[{"metric":"weight","date":"2024-06-15"}]</deleteMetrics>`;
       const result = metrics.extractMetrics(text)._unsafeUnwrap();
       expect(result.toRecord).toEqual([]);
       expect(result.toDelete).toEqual([{ metric: "weight", date: "2024-06-15" }]);
     });
 
     it("extracts both tags from same response", () => {
-      const text =
-        `Updated.\n<recordMetrics>[{"metric":"mood","value":7}]</recordMetrics>\n<deleteMetrics>[{"metric":"old_metric","date":"2024-06-15"}]</deleteMetrics>`;
+      const text = `Updated.\n<recordMetrics>[{"metric":"mood","value":7}]</recordMetrics>\n<deleteMetrics>[{"metric":"old_metric","date":"2024-06-15"}]</deleteMetrics>`;
       const result = metrics.extractMetrics(text)._unsafeUnwrap();
       expect(result.toRecord).toHaveLength(1);
       expect(result.toDelete).toHaveLength(1);

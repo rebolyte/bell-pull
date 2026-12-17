@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, it } from "@std/testing/bdd";
-import { expect } from "@std/expect";
+import { afterAll, beforeAll, beforeEach, describe, it } from "bun:test";
+import { expect } from "bun:test";
 import { useHarness } from "../../utils/harness.ts";
 import type { AppConfig } from "../../services/config.ts";
 import { extractMemories, makeMemoryDomain, MemoryDomain } from "./index.ts";
@@ -277,11 +277,14 @@ describe("Memory Domain", () => {
 
     describe("getAllMemories", () => {
       it("should return dated memories within range and all undated", async () => {
-        await harness.db.insertInto("memories").values([
-          { text: "Old memory", date: "2023-01-01" },
-          { text: "Future memory", date: "2023-12-31" },
-          { text: "Undated", date: null },
-        ]).execute();
+        await harness.db
+          .insertInto("memories")
+          .values([
+            { text: "Old memory", date: "2023-01-01" },
+            { text: "Future memory", date: "2023-12-31" },
+            { text: "Undated", date: null },
+          ])
+          .execute();
 
         const result = await memoryDomain.getAllMemories({
           includeDate: true,
@@ -303,12 +306,15 @@ describe("Memory Domain", () => {
         const tomorrowStr = today.plus({ days: 1 }).toFormat("yyyy-MM-dd");
         const threeDaysAgoStr = today.minus({ days: 3 }).toFormat("yyyy-MM-dd");
 
-        await harness.db.insertInto("memories").values([
-          { text: "Today memory", date: todayStr },
-          { text: "Tomorrow memory", date: tomorrowStr },
-          { text: "Past memory", date: threeDaysAgoStr },
-          { text: "Undated", date: null },
-        ]).execute();
+        await harness.db
+          .insertInto("memories")
+          .values([
+            { text: "Today memory", date: todayStr },
+            { text: "Tomorrow memory", date: tomorrowStr },
+            { text: "Past memory", date: threeDaysAgoStr },
+            { text: "Undated", date: null },
+          ])
+          .execute();
 
         const result = await memoryDomain.getRelevantMemories(today);
         const categorized = result._unsafeUnwrap();
@@ -323,9 +329,10 @@ describe("Memory Domain", () => {
         const today = DateTime.fromISO("2024-06-15", { zone: "utc" }).startOf("day");
         const oldStr = today.minus({ days: 10 }).toFormat("yyyy-MM-dd");
 
-        await harness.db.insertInto("memories").values([
-          { text: "Old memory", date: oldStr },
-        ]).execute();
+        await harness.db
+          .insertInto("memories")
+          .values([{ text: "Old memory", date: oldStr }])
+          .execute();
 
         const result = await memoryDomain.getRelevantMemories(today);
         const categorized = result._unsafeUnwrap();
@@ -338,10 +345,13 @@ describe("Memory Domain", () => {
       it("should always include all undated memories", async () => {
         const today = DateTime.fromISO("2024-06-15", { zone: "utc" }).startOf("day");
 
-        await harness.db.insertInto("memories").values([
-          { text: "Background 1", date: null },
-          { text: "Background 2", date: null },
-        ]).execute();
+        await harness.db
+          .insertInto("memories")
+          .values([
+            { text: "Background 1", date: null },
+            { text: "Background 2", date: null },
+          ])
+          .execute();
 
         const result = await memoryDomain.getRelevantMemories(today);
         const categorized = result._unsafeUnwrap();
@@ -355,12 +365,14 @@ describe("Memory Domain", () => {
 
       it("should upsert memories with externalId on repeated runs", async () => {
         const analysis = {
-          memories: [{
-            date: "2024-06-15",
-            text: "Calendar: Standup (9:00 AM - 9:30 AM)",
-            externalId: "gcal-abc123",
-            original: '{"summary":"Standup"}',
-          }],
+          memories: [
+            {
+              date: "2024-06-15",
+              text: "Calendar: Standup (9:00 AM - 9:30 AM)",
+              externalId: "gcal-abc123",
+              original: '{"summary":"Standup"}',
+            },
+          ],
           editMemories: [],
           deleteMemories: [],
         };
@@ -377,22 +389,26 @@ describe("Memory Domain", () => {
 
       it("should update text/date when externalId matches", async () => {
         const initial = {
-          memories: [{
-            date: "2024-06-15",
-            text: "Calendar: Standup (9:00 AM)",
-            externalId: "gcal-abc123",
-          }],
+          memories: [
+            {
+              date: "2024-06-15",
+              text: "Calendar: Standup (9:00 AM)",
+              externalId: "gcal-abc123",
+            },
+          ],
           editMemories: [],
           deleteMemories: [],
         };
         await memoryDomain.updateMemories(initial, pluginConfig);
 
         const updated = {
-          memories: [{
-            date: "2024-06-16",
-            text: "Calendar: Standup (10:00 AM)",
-            externalId: "gcal-abc123",
-          }],
+          memories: [
+            {
+              date: "2024-06-16",
+              text: "Calendar: Standup (10:00 AM)",
+              externalId: "gcal-abc123",
+            },
+          ],
           editMemories: [],
           deleteMemories: [],
         };
@@ -406,12 +422,14 @@ describe("Memory Domain", () => {
 
       it("should upsert tags with externalId", async () => {
         const analysis = {
-          memories: [{
-            date: "2024-06-15",
-            text: "To do: Buy milk",
-            tags: ["groceries"],
-            externalId: "tt-001",
-          }],
+          memories: [
+            {
+              date: "2024-06-15",
+              text: "To do: Buy milk",
+              tags: ["groceries"],
+              externalId: "tt-001",
+            },
+          ],
           editMemories: [],
           deleteMemories: [],
         };
@@ -421,12 +439,14 @@ describe("Memory Domain", () => {
         expect(first[0].tags).toEqual(["groceries"]);
 
         const updated = {
-          memories: [{
-            date: "2024-06-15",
-            text: "To do: Buy milk",
-            tags: ["shopping"],
-            externalId: "tt-001",
-          }],
+          memories: [
+            {
+              date: "2024-06-15",
+              text: "To do: Buy milk",
+              tags: ["shopping"],
+              externalId: "tt-001",
+            },
+          ],
           editMemories: [],
           deleteMemories: [],
         };

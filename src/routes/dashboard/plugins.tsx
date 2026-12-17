@@ -27,9 +27,10 @@ const getPluginsList = async (
     const stored = configs.find((c) => c.pluginName === plugin.name);
     const storedConfig = storedConfigs?.get(plugin.name) ?? {};
     const fields = plugin.configSchema ? extractFieldsFromSchema(plugin.configSchema) : [];
-    const jobs = typeof plugin.cronJobs === "function"
-      ? plugin.cronJobs(storedConfig)
-      : (plugin.cronJobs ?? []);
+    const jobs =
+      typeof plugin.cronJobs === "function"
+        ? plugin.cronJobs(storedConfig)
+        : (plugin.cronJobs ?? []);
     const cronJobs = jobs.map((j) => ({
       name: j.name,
       scheduleField: `${j.name}-schedule`,
@@ -95,25 +96,19 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
       getOAuthStatus(container, name),
     ]);
 
-    const config = configResult.isOk() && configResult.value
-      ? (configResult.value.config as Record<string, unknown>)
-      : {};
+    const config =
+      configResult.isOk() && configResult.value
+        ? (configResult.value.config as Record<string, unknown>)
+        : {};
     const storedConfigs = new Map([[name, config]]);
-    const pluginsList = await getPluginsList(
-      container,
-      pluginDefs,
-      storedConfigs,
-    );
+    const pluginsList = await getPluginsList(container, pluginDefs, storedConfigs);
 
     const pluginInfo = pluginsList.find((p) => p.name === name)!;
     const customUI = plugin.settingsUI?.(config, container);
 
     return c.html(
       <Layout title={`Bell Pull - ${pluginInfo.displayName}`}>
-        <DashboardShell
-          plugins={pluginsList}
-          currentPath={`/dashboard/plugins/${name}`}
-        >
+        <DashboardShell plugins={pluginsList} currentPath={`/dashboard/plugins/${name}`}>
           <PluginSettings
             plugin={pluginInfo}
             config={config}
@@ -135,17 +130,12 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
 
     const plugin = pluginDefs.find((p) => p.name === name);
     if (!plugin) {
-      return c.redirect(
-        `/dashboard/plugins/${name}?flash=error&message=Plugin+not+found`,
-      );
+      return c.redirect(`/dashboard/plugins/${name}?flash=error&message=Plugin+not+found`);
     }
 
     const formData = await c.req.parseBody();
     const fields = plugin.configSchema ? extractFieldsFromSchema(plugin.configSchema) : [];
-    const config = parseFormToConfig(
-      formData as Record<string, string | File>,
-      fields,
-    );
+    const config = parseFormToConfig(formData as Record<string, string | File>, fields);
 
     if (plugin.configSchema) {
       const parseResult = plugin.configSchema.safeParse(config);
@@ -153,23 +143,20 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
         const errorMsg = encodeURIComponent(
           parseResult.error.issues[0]?.message ?? "Validation failed",
         );
-        return c.redirect(
-          `/dashboard/plugins/${name}?flash=error&message=${errorMsg}`,
-        );
+        return c.redirect(`/dashboard/plugins/${name}?flash=error&message=${errorMsg}`);
       }
     }
 
     const existingResult = await container.plugins.getConfig(name);
-    const existing = existingResult.isOk() && existingResult.value
-      ? (existingResult.value.config as Record<string, unknown>)
-      : {};
+    const existing =
+      existingResult.isOk() && existingResult.value
+        ? (existingResult.value.config as Record<string, unknown>)
+        : {};
     const mergedConfig = { ...existing, ...config };
     const result = await container.plugins.setConfig(name, mergedConfig);
     if (result.isErr()) {
       const errorMsg = encodeURIComponent(result.error.message);
-      return c.redirect(
-        `/dashboard/plugins/${name}?flash=error&message=${errorMsg}`,
-      );
+      return c.redirect(`/dashboard/plugins/${name}?flash=error&message=${errorMsg}`);
     }
 
     await registerPluginCrons(plugin, container);
@@ -211,23 +198,18 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
     }
 
     const configResult = await container.plugins.getConfig(name);
-    const config = configResult.isOk() && configResult.value
-      ? (configResult.value.config as Record<string, unknown>)
-      : {};
+    const config =
+      configResult.isOk() && configResult.value
+        ? (configResult.value.config as Record<string, unknown>)
+        : {};
 
-    const jobs = typeof plugin.cronJobs === "function"
-      ? plugin.cronJobs(config)
-      : (plugin.cronJobs ?? []);
+    const jobs =
+      typeof plugin.cronJobs === "function" ? plugin.cronJobs(config) : (plugin.cronJobs ?? []);
     const job = jobs.find((j) => j.name === jobName);
 
     if (!job) {
       return c.html(
-        <CronJobRow
-          pluginName={name}
-          jobName={jobName}
-          status="error"
-          message="Job not found"
-        />,
+        <CronJobRow pluginName={name} jobName={jobName} status="error" message="Job not found" />,
       );
     }
 
@@ -274,9 +256,7 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
         (e) => container.log.error(`Failed to write cron log`, { error: e }),
       );
 
-    return c.html(
-      <CronJobRow pluginName={name} jobName={jobName} status="success" />,
-    );
+    return c.html(<CronJobRow pluginName={name} jobName={jobName} status="success" />);
   });
 
   return pluginRoutes;

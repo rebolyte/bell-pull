@@ -11,7 +11,7 @@ export async function createTestDb() {
     provider: new FileMigrationProvider({
       fs,
       path,
-      migrationFolder: path.join(Deno.cwd(), "migrations"),
+      migrationFolder: path.join(process.cwd(), "migrations"),
     }),
   });
 

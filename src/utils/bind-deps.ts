@@ -1,4 +1,4 @@
-import * as R from "@remeda/remeda";
+import * as R from "remeda";
 
 export type Bound<D, F> = { [K in keyof F]: F[K] extends (deps: D) => infer R ? R : never };
 
