@@ -42,6 +42,9 @@ const MODEL_RATES: Record<string, RateCard[]> = {
 
 const DEFAULT_CARDS = flat(3, 15); // default to sonnet pricing
 
+const CACHE_WRITE_MULTIPLIER = 1.25;
+const CACHE_READ_MULTIPLIER = 0.1;
+
 const promptTokens = (usage: Anthropic.Messages.Usage): number =>
   usage.input_tokens +
   (usage.cache_creation_input_tokens ?? 0) +
@@ -58,9 +61,12 @@ export const estimateCost = (
   usage: Anthropic.Messages.Usage,
 ): string => {
   const rates = getRates(model, promptTokens(usage));
+  const inputTokens =
+    usage.input_tokens +
+    (usage.cache_creation_input_tokens ?? 0) * CACHE_WRITE_MULTIPLIER +
+    (usage.cache_read_input_tokens ?? 0) * CACHE_READ_MULTIPLIER;
   const cost =
-    (usage.input_tokens / 1_000_000) * rates.input +
-    (usage.output_tokens / 1_000_000) * rates.output;
+    (inputTokens / 1_000_000) * rates.input + (usage.output_tokens / 1_000_000) * rates.output;
   return `$${cost.toFixed(4)}`;
 };
 
@@ -90,12 +96,14 @@ const generate =
     tools,
     toolChoice,
     effort = "low",
+    cache = false,
   }: {
     messages: LLMMessageParam[];
     systemPrompt?: string;
     effort?: LLMEffort;
     tools?: Anthropic.Tool[];
     toolChoice?: Anthropic.ToolChoice;
+    cache?: boolean;
   }): ResultAsync<LLMReply, AppError> => {
     if (!R.isEmpty(messages) && messages.at(-1)?.role === "assistant") {
       return errAsync(
@@ -115,6 +123,7 @@ const generate =
             : {}),
           ...(tools ? { tools } : {}),
           ...(toolChoice ? { tool_choice: toolChoice } : {}),
+          ...(cache ? { cache_control: { type: "ephemeral" as const } } : {}),
         })
         .finalMessage(),
       llmError("Claude API call failed"),

@@ -66,14 +66,22 @@ describe("LLM", () => {
 
     it("counts cache creation tokens toward prompt size", () => {
       const usage = makeUsage(50_000, 10_000, { cache_creation_input_tokens: 50_001 });
-      expect(estimateCost(model, usage)).toBe("$0.0500");
+      expect(estimateCost(model, usage)).toBe("$0.0813");
+    });
+
+    it("bills cache writes at 1.25x and reads at 0.1x", () => {
+      const usage = makeUsage(1_000, 0, {
+        cache_creation_input_tokens: 10_000,
+        cache_read_input_tokens: 20_000,
+      });
+      expect(estimateCost("claude-sonnet-4-5", usage)).toBe("$0.0465");
     });
 
     it("counts cache read tokens toward prompt size", () => {
       const usage = makeUsage(50_000, 10_000, { cache_read_input_tokens: 50_000 });
-      expect(estimateCost(model, usage)).toBe("$0.0100");
+      expect(estimateCost(model, usage)).toBe("$0.0105");
       const over = makeUsage(50_000, 10_000, { cache_read_input_tokens: 50_001 });
-      expect(estimateCost(model, over)).toBe("$0.0500");
+      expect(estimateCost(model, over)).toBe("$0.0525");
     });
 
     it("tolerates absent cache fields", () => {
@@ -238,6 +246,15 @@ describe("LLM", () => {
       const params = paramsOf(mockAnthropic);
       expect(params.tools).toEqual([tool]);
       expect(params.tool_choice).toEqual({ type: "auto" });
+    });
+
+    it("sends top-level cache_control only when cache is set", async () => {
+      const cached = run({ responses: ["ok"] }, { cache: true });
+      await cached.result;
+      expect(paramsOf(cached.mockAnthropic).cache_control).toEqual({ type: "ephemeral" });
+      const plain = run({ responses: ["ok"] });
+      await plain.result;
+      expect("cache_control" in paramsOf(plain.mockAnthropic)).toBe(false);
     });
 
     it("omits tools and tool_choice when not given", async () => {
