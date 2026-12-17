@@ -29,6 +29,10 @@ export const configSchema = z.object({
     "Variables: {{memories}}, {{weekdays}}, {{today}}",
   ),
   apology: textarea(z.string().default(DEFAULT_APOLOGY), "Variables: none (static message)"),
+  memoryInlineThreshold: z.number().int().min(0).default(200),
+  memoryDaysBack: z.number().int().min(0).default(7),
+  memoryDaysAhead: z.number().int().min(0).default(14),
+  memoryRecentUndated: z.number().int().min(0).default(50),
 });
 
 export type TelegramConfig = z.infer<typeof configSchema>;

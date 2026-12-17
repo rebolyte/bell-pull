@@ -12,6 +12,7 @@ import {
   type Memory,
   parseMemory,
 } from "./schema.ts";
+import { toFtsQuery } from "./fts.ts";
 import { extractTag } from "../../utils/string.ts";
 import { type AppError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
@@ -98,6 +99,110 @@ const getRelevantMemories =
       }),
     );
   };
+
+export type SearchMemoriesParams = { query?: string; from?: string; to?: string; limit?: number };
+
+const DEFAULT_SEARCH_LIMIT = 20;
+const MAX_SEARCH_LIMIT = 50;
+
+const clampLimit = (limit: number | undefined): number =>
+  limit === undefined || !Number.isFinite(limit)
+    ? DEFAULT_SEARCH_LIMIT
+    : R.clamp(Math.trunc(limit), { min: 1, max: MAX_SEARCH_LIMIT });
+
+const searchMemories =
+  ({ db }: MemoryDeps) =>
+  ({ query, from, to, limit }: SearchMemoriesParams = {}): ResultAsync<Memory[], AppError> => {
+    const ftsQuery = query === undefined ? null : toFtsQuery(query);
+    const conditions = [
+      from ? sql`substr(m.date, 1, 10) >= ${from}` : null,
+      to ? sql`substr(m.date, 1, 10) <= ${to}` : null,
+    ].filter(R.isNonNullish);
+    const hasRange = !R.isEmpty(conditions);
+    const rangeClause = hasRange ? sql`and ${sql.join(conditions, sql` and `)}` : sql``;
+    const n = clampLimit(limit);
+
+    if (!ftsQuery && !hasRange) return okAsync([]);
+
+    const statement = ftsQuery
+      ? sql`
+          select m.* from memories_fts
+          join memories m on m.id = memories_fts.rowid
+          where memories_fts match ${ftsQuery} ${rangeClause}
+          order by bm25(memories_fts), m.id
+          limit ${n}`
+      : sql`
+          select m.* from memories m
+          where ${sql.join(conditions, sql` and `)}
+          order by m.date, m.id
+          limit ${n}`;
+
+    return ResultAsync.fromPromise(
+      statement.execute(db),
+      dbError("Failed to search memories"),
+    ).andThen(({ rows }) => Result.combine(rows.map(parseMemory)));
+  };
+
+export type PromptMemoriesParams = {
+  inlineThreshold: number;
+  daysBack: number;
+  daysAhead: number;
+  recentUndated: number;
+  today?: DateTime;
+};
+
+export type PromptMemories = { memories: Memory[]; omitted: number };
+
+const getPromptMemories =
+  ({
+    db,
+    config,
+    getAllMemories: getAll,
+  }: MemoryDeps & { getAllMemories: ReturnType<typeof getAllMemories> }) =>
+  ({
+    inlineThreshold,
+    daysBack,
+    daysAhead,
+    recentUndated,
+    today,
+  }: PromptMemoriesParams): ResultAsync<PromptMemories, AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("memories")
+        .select(sql<number>`count(*)`.as("total"))
+        .executeTakeFirstOrThrow(),
+      dbError("Failed to count memories"),
+    ).andThen(({ total }) => {
+      if (total < inlineThreshold) return getAll().map((memories) => ({ memories, omitted: 0 }));
+
+      const t = today ?? DateTime.now().setZone(config.TIMEZONE);
+      const start = t.minus({ days: daysBack }).toFormat("yyyy-MM-dd");
+      const end = t.plus({ days: daysAhead }).toFormat("yyyy-MM-dd");
+
+      return ResultAsync.fromPromise(
+        Promise.all([
+          db
+            .selectFrom("memories")
+            .selectAll()
+            .where(sql`substr(date, 1, 10)`, ">=", start)
+            .where(sql`substr(date, 1, 10)`, "<=", end)
+            .orderBy("date", "asc")
+            .orderBy("id", "asc")
+            .execute(),
+          db
+            .selectFrom("memories")
+            .selectAll()
+            .where("date", "is", null)
+            .orderBy("lastModified", "desc")
+            .orderBy("id", "desc")
+            .limit(recentUndated)
+            .execute(),
+        ]),
+        dbError("Failed to fetch prompt memories"),
+      )
+        .andThen(([dated, undated]) => Result.combine([...dated, ...undated].map(parseMemory)))
+        .map((memories) => ({ memories, omitted: total - memories.length }));
+    });
 
 const tagSuffix = (m: Memory) => (m.tags?.length ? ` (${m.tags.join(", ")})` : "");
 
@@ -378,8 +483,15 @@ const removeStaleMemories =
 
 export const makeMemoryDomain = (deps: MemoryDeps) => {
   const writes = bindDeps(deps, { createMemories, editMemories, deleteMemories });
+  const reads = bindDeps(deps, {
+    getAllMemories,
+    getRelevantMemories,
+    removeStaleMemories,
+    searchMemories,
+  });
   return {
-    ...bindDeps(deps, { getAllMemories, getRelevantMemories, removeStaleMemories }),
+    ...reads,
+    getPromptMemories: getPromptMemories({ ...deps, getAllMemories: reads.getAllMemories }),
     ...writes,
     updateMemories: updateMemories(writes),
     extractMemories,
@@ -388,5 +500,5 @@ export const makeMemoryDomain = (deps: MemoryDeps) => {
   };
 };
 
-export { extractMemories };
+export { extractMemories, toFtsQuery };
 export type MemoryDomain = ReturnType<typeof makeMemoryDomain>;
