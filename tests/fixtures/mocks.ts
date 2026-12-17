@@ -4,29 +4,51 @@ import { Logger } from "../../src/services/logger.ts";
 
 type MessageResponse = Anthropic.Messages.Message;
 type StreamResponse = { finalMessage: () => Promise<MessageResponse> };
+type ContentBlock = Anthropic.Messages.ContentBlock;
 
 export type MockAnthropicOptions = {
-  responses?: string[];
+  responses?: Array<string | MessageResponse>;
   failWith?: Error;
 };
 
-export const makeMessageResponse = (text: string): MessageResponse => ({
+export const makeUsage = (
+  overrides: Partial<Anthropic.Messages.Usage> = {},
+): Anthropic.Messages.Usage => ({
+  input_tokens: 100,
+  output_tokens: 50,
+  cache_creation: null,
+  cache_creation_input_tokens: null,
+  cache_read_input_tokens: null,
+  inference_geo: null,
+  output_tokens_details: null,
+  server_tool_use: null,
+  service_tier: null,
+  speed: null,
+  ...overrides,
+});
+
+export const makeTextBlock = (text: string): ContentBlock => ({
+  type: "text",
+  text,
+  citations: null,
+});
+
+export const makeMessageResponse = (
+  content: string | ContentBlock[],
+  overrides: Partial<MessageResponse> = {},
+): MessageResponse => ({
   id: "msg_test",
   type: "message",
   role: "assistant",
-  model: "claude-haiku-3-5-20241022",
+  model: "claude-haiku-5-5",
+  container: null,
+  diagnostics: null,
+  stop_details: null,
   stop_reason: "end_turn",
   stop_sequence: null,
-  content: [{ type: "text", text, citations: null }],
-  usage: {
-    input_tokens: 100,
-    output_tokens: 50,
-    cache_creation: null,
-    cache_creation_input_tokens: null,
-    cache_read_input_tokens: null,
-    server_tool_use: null,
-    service_tier: null,
-  },
+  content: typeof content === "string" ? [makeTextBlock(content)] : content,
+  usage: makeUsage(),
+  ...overrides,
 });
 
 export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
@@ -37,9 +59,10 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
     if (opts.failWith) {
       return { finalMessage: () => Promise.reject(opts.failWith) };
     }
-    const text = responses[callIndex++] ?? responses.at(-1)!;
+    const next = responses[callIndex++] ?? responses.at(-1)!;
     return {
-      finalMessage: () => Promise.resolve(makeMessageResponse(text)),
+      finalMessage: () =>
+        Promise.resolve(typeof next === "string" ? makeMessageResponse(next) : next),
     };
   };
 
