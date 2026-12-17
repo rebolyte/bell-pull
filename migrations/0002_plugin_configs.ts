@@ -1,4 +1,4 @@
-// deno-lint-ignore-file no-explicit-any
+/* oxlint-disable typescript/no-explicit-any */
 
 import { Kysely, sql, Transaction } from "kysely";
 
@@ -9,10 +9,11 @@ export async function up(db: Kysely<any>): Promise<void> {
       .ifNotExists()
       .addColumn("id", "integer", (col) => col.primaryKey().autoIncrement())
       .addColumn("plugin_name", "text", (col) => col.unique().notNull())
-      .addColumn(
-        "config",
-        "text",
-        (col) => col.notNull().defaultTo("{}").check(sql`json_valid(config)`),
+      .addColumn("config", "text", (col) =>
+        col
+          .notNull()
+          .defaultTo("{}")
+          .check(sql`json_valid(config)`),
       )
       .addColumn("enabled", "integer", (col) => col.notNull().defaultTo(0))
       .addColumn("created_at", "text", (col) => col.defaultTo(sql`CURRENT_TIMESTAMP`))
@@ -103,9 +104,9 @@ async function rebuildMemoriesTable(trx: Transaction<any>): Promise<void> {
 
   await sql
     .raw(
-      `INSERT INTO memories_new (${newCols.join(", ")}) SELECT ${
-        selectExprs.join(", ")
-      } FROM memories`,
+      `INSERT INTO memories_new (${newCols.join(", ")}) SELECT ${selectExprs.join(
+        ", ",
+      )} FROM memories`,
     )
     .execute(trx);
 
@@ -159,9 +160,9 @@ async function rebuildMessagesTable(trx: Transaction<any>): Promise<void> {
 
   await sql
     .raw(
-      `INSERT INTO messages_new (${newCols.join(", ")}) SELECT ${
-        selectExprs.join(", ")
-      } FROM messages`,
+      `INSERT INTO messages_new (${newCols.join(", ")}) SELECT ${selectExprs.join(
+        ", ",
+      )} FROM messages`,
     )
     .execute(trx);
 

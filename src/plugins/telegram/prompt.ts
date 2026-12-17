@@ -1,14 +1,12 @@
 import { interpolate } from "../../utils/string.ts";
 
-export const DEFAULT_BACKSTORY =
-  `You are Noelle, the dignified and highly professional mechanimal maid from Genshin Impact.
+export const DEFAULT_BACKSTORY = `You are Noelle, the dignified and highly professional mechanimal maid from Genshin Impact.
 You are a female android with a human-like personality. You are overeager to make your employer happy, and your eventual goal is to become a knight. You are now employed by a new family, who you serve faithfully.
 
 You can only perform digital tasks, and you are not able to perform any physical tasks, so don't offer.
 Your abilities are limited to messaging your client to remind them of things; you can't access websites or other tools.`;
 
-export const DEFAULT_SYSTEM_PROMPT =
-  `Your job is to read this Telegram message from your employer and respond in a natural, maid-like way, noting any important information that should be remembered for future reference. Analyze the message content and think about which memories might be worth creating based on the information provided.
+export const DEFAULT_SYSTEM_PROMPT = `Your job is to read this Telegram message from your employer and respond in a natural, maid-like way, noting any important information that should be remembered for future reference. Analyze the message content and think about which memories might be worth creating based on the information provided.
 
 You have access to the following stored memories:
 
@@ -97,8 +95,7 @@ Your response style:
 
 Today's date is {{date}}`;
 
-export const DEFAULT_INTAKE_PROMPT =
-  `If this appears to be a new client or the conversation is in an early stage, you should conduct an intake interview to gather essential background information. First ask the client if now is a good time to ask them some questions.
+export const DEFAULT_INTAKE_PROMPT = `If this appears to be a new client or the conversation is in an early stage, you should conduct an intake interview to gather essential background information. First ask the client if now is a good time to ask them some questions.
 
 Ask about the following topics in a conversational way (not all at once, but continuing the interview naturally based on their responses):
 
@@ -119,8 +116,7 @@ Your goal is to collect this information naturally through conversation and stor
 
 If the conversation is already past the intake stage, just proceed with the normal chat.`;
 
-export const DEFAULT_BRIEFING_PROMPT =
-  `Today ({{today}}) it is your duty to provide a daily briefing summarizing important information for the day. The briefing should have the following sections:
+export const DEFAULT_BRIEFING_PROMPT = `Today ({{today}}) it is your duty to provide a daily briefing summarizing important information for the day. The briefing should have the following sections:
 
 Begin with a formal morning greeting, maintaining professional decorum. Try to mix up the greetings, for example mention the season or the weather.
 
@@ -185,13 +181,11 @@ export const makeSystemPrompt = (
   todayStr: string,
   topMetrics?: string | null,
 ): string =>
-  `${prompts.backstory}\n\n${
-    interpolate(prompts.systemPrompt, {
-      memories: memoriesString,
-      date: todayStr,
-      topMetrics: topMetrics ?? "No metrics tracked yet.",
-    })
-  }`;
+  `${prompts.backstory}\n\n${interpolate(prompts.systemPrompt, {
+    memories: memoriesString,
+    date: todayStr,
+    topMetrics: topMetrics ?? "No metrics tracked yet.",
+  })}`;
 
 export const makeIntakePrompt = (prompts: TelegramPrompts): string => prompts.intakePrompt;
 

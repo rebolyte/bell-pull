@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { generateCodeVerifier, generateState } from "arctic";
 import { DateTime } from "luxon";
@@ -92,10 +92,7 @@ const mountOAuthRoutes = (
       return c.text("Invalid state parameter", 400);
     }
 
-    const configResult = await container.plugins.requireConfig(
-      pluginName,
-      oauthClientConfigSchema,
-    );
+    const configResult = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
 
     if (configResult.isErr()) {
       return c.text(configResult.error.message, configResult.error.type === "db" ? 500 : 400);
@@ -178,9 +175,8 @@ export const refreshPluginToken = (
 
       const oauthClient = createClient(config.clientId, config.clientSecret, "");
 
-      return ResultAsync.fromPromise(
-        oauthClient.refreshAccessToken(config.refreshToken),
-        (e) => appError("plugin", `[oauth] Token refresh failed: ${e}`),
+      return ResultAsync.fromPromise(oauthClient.refreshAccessToken(config.refreshToken), (e) =>
+        appError("plugin", `[oauth] Token refresh failed: ${e}`),
       ).andThen((tokens) => {
         let refreshToken = config.refreshToken;
         try {

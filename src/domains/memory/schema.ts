@@ -1,13 +1,19 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { jsonParsed, parseToResult } from "../../utils/validate.ts";
 
 export const MemorySchema = z.object({
   id: z.number(),
   // new Date(dateOnly) produces UTC midnight; read back with { zone: "utc" } to preserve the original date string
-  date: z.string().nullable().transform((v) => (v ? new Date(v) : null)),
+  date: z
+    .string()
+    .nullable()
+    .transform((v) => (v ? new Date(v) : null)),
   text: z.string(),
   source: z.string().nullable(),
-  tags: z.string().nullable().transform((v) => (v ? JSON.parse(v) as string[] : null)),
+  tags: z
+    .string()
+    .nullable()
+    .transform((v) => (v ? (JSON.parse(v) as string[]) : null)),
   createdAt: z.string(),
   lastModified: z.string(),
   sourcePluginId: z.number().nullable(),

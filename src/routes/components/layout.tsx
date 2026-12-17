@@ -3,7 +3,7 @@ import { Sidebar } from "./nav.tsx";
 
 type LayoutProps = {
   title: string;
-  // deno-lint-ignore no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   children?: any;
 };
 
@@ -29,15 +29,11 @@ export const Layout = (props: LayoutProps) => (
 type DashboardShellProps = {
   plugins: PluginInfo[];
   currentPath: string;
-  // deno-lint-ignore no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   children?: any;
 };
 
-export const DashboardShell = ({
-  plugins,
-  currentPath,
-  children,
-}: DashboardShellProps) => (
+export const DashboardShell = ({ plugins, currentPath, children }: DashboardShellProps) => (
   <div class="dashboard-layout">
     <Sidebar plugins={plugins} currentPath={currentPath} />
     <main class="content-area">{children}</main>

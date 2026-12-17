@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { honoLogger } from "@logtape/hono";
 import { cors } from "hono/cors";
-import { serveStatic } from "hono/deno";
+import { serveStatic } from "hono/bun";
 import type { Container, HonoEnv, ServerApps } from "./types/index.ts";
 import { makeApiRoutes } from "./routes/api.tsx";
 import { makeDashboardRoutes } from "./routes/dashboard/index.tsx";
@@ -51,7 +51,7 @@ export const makeServers = async (
 
   adminApp.get("/", (c) => {
     return c.json({
-      message: "Deno + Hono + CapnWeb API",
+      message: "Bun + Hono + CapnWeb API",
       version: "1.0.0",
       description: "Single RPC endpoint for all method calls",
       endpoints: {

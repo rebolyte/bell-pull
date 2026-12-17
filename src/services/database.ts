@@ -6,7 +6,7 @@ import {
   SqliteIntrospector,
   SqliteQueryCompiler,
 } from "kysely";
-import { DenoSqliteDriver } from "./sqlite.ts";
+import { NodeSqliteDriver } from "./sqlite.ts";
 
 export interface MemoriesTable {
   id: Generated<number>;
@@ -88,7 +88,7 @@ export const createDatabase = (path: string): Database =>
   new Kysely<DatabaseSchema>({
     dialect: {
       createAdapter: () => new SqliteAdapter(),
-      createDriver: () => new DenoSqliteDriver(path),
+      createDriver: () => new NodeSqliteDriver(path),
       createIntrospector: (db) => new SqliteIntrospector(db),
       createQueryCompiler: () => new SqliteQueryCompiler(),
     },

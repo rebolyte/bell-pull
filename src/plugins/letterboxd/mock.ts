@@ -50,10 +50,13 @@ const defaultItems: DiaryItem[] = [
 ];
 
 export const letterboxdSuccess = (items: DiaryItem[] = defaultItems) =>
-  http.get(BASE_URL, () =>
-    new HttpResponse(buildFeed(items), {
-      headers: { "Content-Type": "application/rss+xml" },
-    }));
+  http.get(
+    BASE_URL,
+    () =>
+      new HttpResponse(buildFeed(items), {
+        headers: { "Content-Type": "application/rss+xml" },
+      }),
+  );
 
 export const letterboxdEmpty = () => letterboxdSuccess([]);
 

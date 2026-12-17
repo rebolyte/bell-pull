@@ -19,11 +19,11 @@ import { sendDailyBriefing } from "./briefing.ts";
 
 const stripAllTags = stripTags([...MEMORY_TAGS, ...METRIC_TAGS]);
 
-export type BotDeps =
-  & Deps<"config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins">
-  & {
-    retry?: RetryFn;
-  };
+export type BotDeps = Deps<
+  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
+> & {
+  retry?: RetryFn;
+};
 
 export const handleStartCommand = async (
   ctx: CommandContext<Context>,
@@ -71,8 +71,16 @@ export const handleHelpCommand = async (
 
 export const handleMessage = async (
   ctx: Filter<Context, "message">,
-  { config, log, llm, memory, metrics, messages: messagesDomain, plugins, retry = withRetry() }:
-    BotDeps,
+  {
+    config,
+    log,
+    llm,
+    memory,
+    metrics,
+    messages: messagesDomain,
+    plugins,
+    retry = withRetry(),
+  }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
 
@@ -98,7 +106,7 @@ export const handleMessage = async (
         messagesDomain.getChatHistory({ chatId: msgCtx.chatId }),
         plugins.getConfig("telegram", configSchema),
         metrics.topMetrics({ source: "telegram" }),
-      ])
+      ]),
     )
     .andTee(([_memories, _history]) => {
       // log.debug`memories: ${{ memories }}`;
@@ -108,11 +116,12 @@ export const handleMessage = async (
       const formattedMemories = memory.formatMemoriesForPrompt(memories);
       const todayStr = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
       const metricsSection = metrics.formatTopMetricsForPrompt(topMetricsSummary);
-      const systemPrompt = memories.length < 25
-        ? `${makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection)}\n\n${
-          makeIntakePrompt(prompts)
-        }`
-        : makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection);
+      const systemPrompt =
+        memories.length < 25
+          ? `${makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection)}\n\n${makeIntakePrompt(
+              prompts,
+            )}`
+          : makeSystemPrompt(prompts, formattedMemories, todayStr, metricsSection);
 
       return llm.generateText({
         messages: messagesDomain.mapToLLM(history),
@@ -124,9 +133,10 @@ export const handleMessage = async (
       memory.extractMemories(llmResponse).asyncAndThen((memAnalysis) =>
         metrics.extractMetrics(llmResponse).asyncAndThen((metricAnalysis) => {
           // strip all domain tags in one pass from the raw LLM response
-          const response = config.LOG_LEVEL === "debug"
-            ? llmResponse
-            : stripAllTags(llmResponse).replace(/\n{3,}/g, "\n\n");
+          const response =
+            config.LOG_LEVEL === "debug"
+              ? llmResponse
+              : stripAllTags(llmResponse).replace(/\n{3,}/g, "\n\n");
 
           return plugins.getConfig("telegram").andThen((telegramConfig) => {
             const pluginConfig = telegramConfig ?? undefined;
@@ -138,16 +148,17 @@ export const handleMessage = async (
               sourcePluginId: pluginConfig?.id,
             }));
 
-            return memory.updateMemories(memAnalysis, pluginConfig)
+            return memory
+              .updateMemories(memAnalysis, pluginConfig)
               .andThen(() => metrics.record(toRecord))
               .andThen(() => metrics.deleteMetrics(metricAnalysis.toDelete))
               .map(() => response);
           });
-        })
-      )
+        }),
+      ),
     )
     .andThen((response) =>
-      sendAndStoreMessage({ msgCtx, content: response, messagesDomain, config, retry })
+      sendAndStoreMessage({ msgCtx, content: response, messagesDomain, config, retry }),
     );
 
   result.match(
@@ -169,14 +180,17 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
     // https://grammy.dev/guide/deployment-types
     apps.public.use("/webhook/telegram", telegramWebhookCallback(bot, "hono"));
   },
-  cronJobs: (config) => [{
-    name: "telegram-send-daily-briefing",
-    schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
-    run: (container, _job) => {
-      const bot = makeBot({ config: container.config });
-      return sendDailyBriefing(bot, container).map((chunks) => ({
-        sent: chunks.length,
-      }));
+  cronJobs: (config) => [
+    {
+      name: "telegram-send-daily-briefing",
+      fields: ["briefingPrompt"],
+      schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
+      run: (container, _job) => {
+        const bot = makeBot({ config: container.config });
+        return sendDailyBriefing(bot, container).map((chunks) => ({
+          sent: chunks.length,
+        }));
+      },
     },
-  }],
+  ],
 };

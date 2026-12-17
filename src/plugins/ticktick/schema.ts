@@ -1,4 +1,4 @@
-import * as z from "@zod/zod";
+import * as z from "zod";
 import { cron, hidden, managed, secret } from "../../services/config-schema.ts";
 
 export const configSchema = z.object({
