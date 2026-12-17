@@ -298,6 +298,15 @@ const findSkipped = (inputs: LLMCreateMemory[], inserted: SavedMemory[]): LLMCre
   return inputs.filter((m) => !insertedKeys.has(dedupeKey(m.date, m.text)));
 };
 
+const splitInBatchRepeats = (inputs: LLMCreateMemory[]) => {
+  const isFirst = (m: LLMCreateMemory, i: number) =>
+    inputs.findIndex((o) => dedupeKey(o.date, o.text) === dedupeKey(m.date, m.text)) === i;
+  return {
+    firsts: inputs.filter(isFirst),
+    repeats: inputs.filter((m, i) => !isFirst(m, i)),
+  };
+};
+
 const createMemories =
   ({ db, log }: MemoryDeps) =>
   (
@@ -316,7 +325,23 @@ const createMemories =
       original: m.original ?? null,
     });
 
-    const [withExtId, withoutExtId] = R.partition(memories, (m) => !!m.externalId);
+    const [withExtId, allWithoutExtId] = R.partition(memories, (m) => !!m.externalId);
+    const { firsts: withoutExtId, repeats } = splitInBatchRepeats(allWithoutExtId);
+    const source = pluginConfig?.pluginName ?? null;
+
+    const findExistingUndated = (): Promise<Set<string>> => {
+      const texts = withoutExtId.filter((m) => !m.date).map((m) => m.text);
+      if (R.isEmpty(texts)) return Promise.resolve(new Set());
+      return db
+        .selectFrom("memories")
+        .select("text")
+        .where("source", source === null ? "is" : "=", source)
+        .where("date", "is", null)
+        .where("externalId", "is", null)
+        .where("text", "in", texts)
+        .execute()
+        .then((rows) => new Set(rows.map((r) => r.text)));
+    };
 
     const upsertWithExtId = (): Promise<SavedMemory[]> =>
       R.isEmpty(withExtId)
@@ -338,12 +363,12 @@ const createMemories =
             .returning(["id", "text", "date"])
             .execute();
 
-    const insertWithoutExtId = (): Promise<SavedMemory[]> =>
-      R.isEmpty(withoutExtId)
+    const insertWithoutExtId = (toInsert: LLMCreateMemory[]): Promise<SavedMemory[]> =>
+      R.isEmpty(toInsert)
         ? Promise.resolve([])
         : db
             .insertInto("memories")
-            .values(withoutExtId.map(toRow))
+            .values(toInsert.map(toRow))
             .onConflict((oc) =>
               // NOTE: to avoid duplicates, this will silently ignore conflicts; skipped rows are reported back
               oc.columns(["source", "date", "text"]).where("externalId", "is", null).doNothing(),
@@ -353,12 +378,19 @@ const createMemories =
 
     return ResultAsync.fromPromise(
       upsertWithExtId().then(async (upserted) => {
-        const inserted = await insertWithoutExtId();
-        return { saved: [...upserted, ...inserted], inserted };
+        const existingUndated = await findExistingUndated();
+        const [alreadyStored, toInsert] = R.partition(
+          withoutExtId,
+          (m) => !m.date && existingUndated.has(m.text),
+        );
+        const inserted = await insertWithoutExtId(toInsert);
+        return {
+          saved: [...upserted, ...inserted],
+          skipped: [...alreadyStored, ...findSkipped(toInsert, inserted), ...repeats],
+        };
       }),
       dbError("Failed to create memories"),
-    ).map(({ saved, inserted }) => {
-      const skipped = findSkipped(withoutExtId, inserted);
+    ).map(({ saved, skipped }) => {
       log.info(`Saved ${saved.length} memories, skipped ${skipped.length}`, {
         saved,
         skipped,

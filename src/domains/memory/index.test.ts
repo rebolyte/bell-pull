@@ -422,6 +422,91 @@ describe("Memory Domain", () => {
         expect(result.skipped).toEqual([plain]);
       });
 
+      it("skips repeated undated memory for same source", async () => {
+        const memory = { text: "likes oat milk" };
+        await memoryDomain.createMemories([memory], pluginConfig);
+        const second = (await memoryDomain.createMemories([memory], pluginConfig))._unsafeUnwrap();
+
+        expect(second.saved).toEqual([]);
+        expect(second.skipped).toEqual([memory]);
+        const rows = await harness.db.selectFrom("memories").selectAll().execute();
+        expect(rows).toHaveLength(1);
+      });
+
+      it("skips repeated undated memory with null source", async () => {
+        const memory = { text: "likes oat milk" };
+        await memoryDomain.createMemories([memory]);
+        const second = (await memoryDomain.createMemories([memory]))._unsafeUnwrap();
+
+        expect(second.saved).toEqual([]);
+        expect(second.skipped).toEqual([memory]);
+      });
+
+      it("saves undated memory with same text from a different source", async () => {
+        const memory = { text: "likes oat milk" };
+        await memoryDomain.createMemories([memory], pluginConfig);
+        const other = (await memoryDomain.createMemories([memory]))._unsafeUnwrap();
+        const other2 = (
+          await memoryDomain.createMemories([memory], {
+            pluginName: "other",
+            id: 2,
+          } as PluginConfig)
+        )._unsafeUnwrap();
+
+        expect(other.saved).toHaveLength(1);
+        expect(other2.saved).toHaveLength(1);
+      });
+
+      it("saves undated memory when only a dated one has the same text", async () => {
+        await memoryDomain.createMemories([{ text: "Same", date: "2024-06-15" }], pluginConfig);
+        const result = (
+          await memoryDomain.createMemories([{ text: "Same" }], pluginConfig)
+        )._unsafeUnwrap();
+
+        expect(result.saved).toHaveLength(1);
+      });
+
+      it("inserts in-batch undated repeat once and reports the repeat", async () => {
+        const memory = { text: "likes oat milk" };
+        const result = (
+          await memoryDomain.createMemories([memory, memory], pluginConfig)
+        )._unsafeUnwrap();
+
+        expect(result.saved).toHaveLength(1);
+        expect(result.skipped).toEqual([memory]);
+      });
+
+      it("inserts in-batch dated repeat once and reports the repeat", async () => {
+        const memory = { text: "Dentist", date: "2024-06-15" };
+        const result = (
+          await memoryDomain.createMemories([memory, memory], pluginConfig)
+        )._unsafeUnwrap();
+
+        expect(result.saved).toHaveLength(1);
+        expect(result.skipped).toEqual([memory]);
+      });
+
+      it("saved + skipped equals input length", async () => {
+        await memoryDomain.createMemories(
+          [{ text: "old" }, { text: "old dated", date: "2024-06-15" }],
+          pluginConfig,
+        );
+        const inputs = [
+          { text: "old" },
+          { text: "old" },
+          { text: "new" },
+          { text: "new" },
+          { text: "old dated", date: "2024-06-15" },
+          { text: "new dated", date: "2024-06-16" },
+          { text: "new dated", date: "2024-06-16" },
+          { text: "ext", externalId: "e-1" },
+        ];
+        const result = (await memoryDomain.createMemories(inputs, pluginConfig))._unsafeUnwrap();
+
+        expect(result.saved.length + result.skipped.length).toBe(inputs.length);
+        expect(result.saved).toHaveLength(3);
+      });
+
       it("returns empty result for empty input", async () => {
         const result = await memoryDomain.createMemories([]);
         expect(result._unsafeUnwrap()).toEqual({ saved: [], skipped: [] });
