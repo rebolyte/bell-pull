@@ -1,0 +1,67 @@
+{
+    "created": {
+        "timestamp": 1730762360374,
+        "userRecordName": "_e692485e2a88fd386809631bfaab2227",
+        "deviceID": "B21663C767EC4BB646CBC5DB7830BF08C41CC7674562B144764DEEACDC4F6956"
+    },
+    "pluginFields": {},
+    "deleted": false,
+    "modified": {
+        "deviceID": "2",
+        "timestamp": 1764358617624,
+        "userRecordName": "_a702d02db102341342355d5ae64b8e07"
+    },
+    "recordName": "5B292D26-9352-404E-9E42-CD79C74CFB2B",
+    "recordType": "SharedShortcut",
+    "fields": {
+        "maliciousScanningContentVersion": {
+            "type": "NUMBER_INT64",
+            "value": 1
+        },
+        "shortcut": {
+            "type": "ASSETID",
+            "value": {
+                "size": 13050,
+                "fileChecksum": "AR+mvp7pv0W7kbReM71Tgc7IoVCN",
+                "downloadURL": "https:\/\/cvws.icloud-content.com\/B\/AR-mvp7pv0W7kbReM71Tgc7IoVCN\/${f}?o=AvO3GqTJDCudW7ixtKwkVZPHalmMhPKeocOIX2_wTwxjv84tJO3C4D44BQtFrH44VA&v=1&x=3&a=CAogeoAHaiFekK1_cF7B6H4TMsvZPrJJao6AeJvVLYvmv7QSexCaif6lxjMYmubZp8YzIgEAUgTIoVCNajAT5vTcZfhyA5QK7-0zRJPMAT4D0NQ-D76R1_5Q4JBh0pFKsWZLn5bI9infE6sohodyMK7DDjzW9zSezfkRuIee33IZ-rHoxN_2Q2ZKsQ4aAULR9wU2LzFCRsXBJe9vwG25eg&e=1771220398&fl=&r=c72924e9-e955-406d-a79b-a605c07c6b20-1&k=_&ckc=com.apple.shortcuts&ckz=_defaultZone&p=33&s=5wHg0QD__wFXkQoKOtSZQwFXI7Y"
+            }
+        },
+        "icon": {
+            "type": "ASSETID",
+            "value": {
+                "size": 41907,
+                "fileChecksum": "AcorHk2nVppQqbc\/5pmQWvOK7lWy",
+                "downloadURL": "https:\/\/cvws.icloud-content.com\/B\/AcorHk2nVppQqbc_5pmQWvOK7lWy\/${f}?o=AmCRgYnDX6aaRMdjVRejydsE2AKT_PTWmAYRf9Lc08ta4qJcqbJLxsMJCDZ9Ea0Scg&v=1&x=3&a=CAogh1o2hn6RxrKwzY4mWfG4IbweaIoEodF9O06APan56hASexCaif6lxjMYmubZp8YzIgEAUgSK7lWyajBR6GHKhmjCcx6k9X3pGdVgYFU1QBXwxFLOSS5sj00NYT5Swo7-yGgxUVAgXph1_f1yMFJz0Km2mpGi0oTRpXEpzBsRLVGLPXeUpF77RjRktZeG8ROLW11aPj2fX1m7cT5D7Q&e=1771220398&fl=&r=c72924e9-e955-406d-a79b-a605c07c6b20-1&k=_&ckc=com.apple.shortcuts&ckz=_defaultZone&p=33&s=oLnaWn6NBd3GtTvp6iIAuJ4NPbc"
+            }
+        },
+        "signedShortcut": {
+            "value": {
+                "size": 28540,
+                "fileChecksum": "AYwwrMogumlVpAdxxKCu5zow3QMg",
+                "downloadURL": "https:\/\/cvws.icloud-content.com\/B\/AYwwrMogumlVpAdxxKCu5zow3QMg\/${f}?o=AnC5wbmZikVhF-HwLW4Z1krLeLJq2EkcYw0RqgQZ-nsO4juqDR9a7zx4GBZGsbtmYA&v=1&x=3&a=CAog1M_5HoT82Ijdp1c8QRJZ2Je2hSX98btt6KeDoRgy-0kSexCZif6lxjMYmebZp8YzIgEAUgQw3QMgajAHp4K-slJYyB4PplCpLj3Hqag8BE_zrY-6KnncR0sHlerMap0aPuXRpSTY9UVKuw5yMNXhou-e4B3pgFyfaCnNYYYNIlyvMUWQrI6fC5X27LG1VOFIuYnkHxsJrogLHbNN7Q&e=1771220398&fl=&r=c72924e9-e955-406d-a79b-a605c07c6b20-1&k=_&ckc=com.apple.shortcuts&ckz=_defaultZone&p=33&s=C3ixDIUWYOnthdJjBVh0S3Uctgw"
+            },
+            "type": "ASSETID"
+        },
+        "icon_color": {
+            "value": 463140863,
+            "type": "NUMBER_INT64"
+        },
+        "signingStatus": {
+            "type": "STRING",
+            "value": "APPROVED"
+        },
+        "icon_glyph": {
+            "value": 59666,
+            "type": "NUMBER_INT64"
+        },
+        "signingCertificateExpirationDate": {
+            "value": 1797538996000,
+            "type": "TIMESTAMP"
+        },
+        "name": {
+            "type": "STRING",
+            "value": "Chosen Date Sleep Analysis"
+        }
+    },
+    "recordChangeTag": "m33n807u"
+}
