@@ -7,6 +7,8 @@ import { type AppError, appError, llmError } from "../errors.ts";
 
 export type LLMMessageParam = Anthropic.MessageParam;
 
+export type LLMEffort = "low" | "medium" | "high";
+
 type LlmDeps = {
   config: AppConfig;
   anthropic: Anthropic;
@@ -87,9 +89,11 @@ const generate =
     systemPrompt: systemPromptOverride,
     tools,
     toolChoice,
+    effort = "low",
   }: {
     messages: LLMMessageParam[];
     systemPrompt?: string;
+    effort?: LLMEffort;
     tools?: Anthropic.Tool[];
     toolChoice?: Anthropic.ToolChoice;
   }): ResultAsync<LLMReply, AppError> => {
@@ -104,7 +108,7 @@ const generate =
         .stream({
           model: config.ANTHROPIC_MODEL,
           max_tokens: config.ANTHROPIC_MAX_TOKENS,
-          output_config: { effort: "low" },
+          output_config: { effort },
           messages,
           ...(systemPromptOverride || systemPrompt
             ? { system: systemPromptOverride || systemPrompt }
@@ -132,7 +136,11 @@ type Generate = ReturnType<typeof generate>;
 
 const generateText =
   ({ generate, log }: { generate: Generate; log: Logger }) =>
-  (params: { messages: LLMMessageParam[]; systemPrompt?: string }): ResultAsync<string, AppError> =>
+  (params: {
+    messages: LLMMessageParam[];
+    systemPrompt?: string;
+    effort?: LLMEffort;
+  }): ResultAsync<string, AppError> =>
     generate(params).map((reply) => {
       if (reply.stopReason === "refusal") {
         return "I apologize, but I can't do that.";

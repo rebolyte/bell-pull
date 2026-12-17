@@ -84,10 +84,14 @@ describe("LLM", () => {
 
   describe("generateText", () => {
     const user: LLMMessageParam[] = [{ role: "user", content: "hi" }];
-    const run = (responses: Parameters<typeof createMockAnthropic>[0], messages = user) => {
+    const run = (
+      responses: Parameters<typeof createMockAnthropic>[0],
+      messages = user,
+      effort?: "low" | "medium" | "high",
+    ) => {
       const mockAnthropic = createMockAnthropic(responses);
       const llm = makeLlmService(testConfig, silentLogger, { anthropic: mockAnthropic.client });
-      const result = llm.generateText({ messages });
+      const result = llm.generateText({ messages, effort });
       return { mockAnthropic, result };
     };
 
@@ -99,6 +103,13 @@ describe("LLM", () => {
       expect(params.output_config).toEqual({ effort: "low" });
       expect("temperature" in params).toBe(false);
       expect("thinking" in params).toBe(false);
+    });
+
+    it("sends overridden effort", async () => {
+      const { mockAnthropic, result } = run({ responses: ["ok"] }, user, "medium");
+      await result;
+      const params = mockAnthropic.streamSpy.mock.calls[0]![0] as Record<string, unknown>;
+      expect(params.output_config).toEqual({ effort: "medium" });
     });
 
     it("skips leading thinking block", async () => {

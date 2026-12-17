@@ -52,6 +52,9 @@ describe("Weekly Retrospective", () => {
         h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] }
       ).messages[0].content as string;
       expect(prompt).toContain("steps:");
+      expect(
+        (h.mockAnthropic.streamSpy.mock.calls[0][0] as { output_config: unknown }).output_config,
+      ).toEqual({ effort: "medium" });
       expect(prompt).toContain("Watched: The Holdovers");
 
       expect(h.mockApi.sent).toEqual([

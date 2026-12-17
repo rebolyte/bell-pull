@@ -41,6 +41,9 @@ describe("Daily Briefing", () => {
         ).messages[0].content as string;
         expect(prompt).toContain("Doctor appointment");
         expect(prompt).toContain("concise briefs");
+        expect(
+          (h.mockAnthropic.streamSpy.mock.calls[0][0] as { output_config: unknown }).output_config,
+        ).toEqual({ effort: "medium" });
 
         expect(h.mockApi.sent).toEqual([
           { chatId: "test-chat-123", text: "Good morning! Here's your briefing for today." },
