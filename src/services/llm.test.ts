@@ -1,6 +1,12 @@
 import { describe, it } from "bun:test";
 import { expect } from "bun:test";
-import { estimateCost, generate, generateText, toReply, type LLMMessageParam } from "./llm.ts";
+import {
+  estimateCost,
+  makeLlmService,
+  toReply,
+  type LLMMessageParam,
+  type LLMService,
+} from "./llm.ts";
 import type Anthropic from "@anthropic-ai/sdk";
 import { testConfig } from "../../tests/fixtures/config.ts";
 import {
@@ -80,11 +86,8 @@ describe("LLM", () => {
     const user: LLMMessageParam[] = [{ role: "user", content: "hi" }];
     const run = (responses: Parameters<typeof createMockAnthropic>[0], messages = user) => {
       const mockAnthropic = createMockAnthropic(responses);
-      const result = generateText({
-        config: testConfig,
-        anthropic: mockAnthropic.client,
-        log: silentLogger,
-      })({ messages });
+      const llm = makeLlmService(testConfig, silentLogger, { anthropic: mockAnthropic.client });
+      const result = llm.generateText({ messages });
       return { mockAnthropic, result };
     };
 
@@ -205,14 +208,11 @@ describe("LLM", () => {
     };
     const run = (
       responses: Parameters<typeof createMockAnthropic>[0],
-      extra: Partial<Parameters<ReturnType<typeof generate>>[0]> = {},
+      extra: Partial<Parameters<LLMService["generate"]>[0]> = {},
     ) => {
       const mockAnthropic = createMockAnthropic(responses);
-      const result = generate({
-        config: testConfig,
-        anthropic: mockAnthropic.client,
-        log: silentLogger,
-      })({ messages: user, ...extra });
+      const llm = makeLlmService(testConfig, silentLogger, { anthropic: mockAnthropic.client });
+      const result = llm.generate({ messages: user, ...extra });
       return { mockAnthropic, result };
     };
     const paramsOf = (m: ReturnType<typeof createMockAnthropic>) =>

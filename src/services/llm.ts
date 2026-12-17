@@ -80,7 +80,7 @@ export const toReply = (message: Anthropic.Message): LLMReply => ({
   content: message.content,
 });
 
-export const generate =
+const generate =
   ({ config, anthropic, log, systemPrompt }: LlmDeps) =>
   ({
     messages,
@@ -128,16 +128,18 @@ export const generate =
     });
   };
 
-export const generateText =
-  (deps: LlmDeps) =>
+type Generate = ReturnType<typeof generate>;
+
+const generateText =
+  ({ generate, log }: { generate: Generate; log: Logger }) =>
   (params: { messages: LLMMessageParam[]; systemPrompt?: string }): ResultAsync<string, AppError> =>
-    generate(deps)(params).map((reply) => {
+    generate(params).map((reply) => {
       if (reply.stopReason === "refusal") {
         return "I apologize, but I can't do that.";
       }
 
       if (R.isEmpty(reply.text)) {
-        deps.log.warn`LLM returned no text ${{ content: reply.content }}`;
+        log.warn`LLM returned no text ${{ content: reply.content }}`;
         return "I'm sorry, but I wasn't able to generate a response. Perhaps we could try again shortly?";
       }
 
@@ -156,9 +158,11 @@ export const makeLlmService = (
     systemPrompt: opts.systemPrompt,
   };
 
+  const boundGenerate = generate(deps);
+
   return {
-    generate: generate(deps),
-    generateText: generateText(deps),
+    generate: boundGenerate,
+    generateText: generateText({ generate: boundGenerate, log }),
   };
 };
 
