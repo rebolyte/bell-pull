@@ -1,6 +1,6 @@
 {
   "name": "bell-pull",
-  "version": "2026.02.7",
+  "version": "2026.12.1",
   "private": true,
   "description": "A Telegram bot that sends daily briefings and reminders",
   "license": "MIT",
