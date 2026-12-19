@@ -48,10 +48,10 @@ export const metricsTools = [
       const result = await metrics.record(readings);
       if (result.isErr())
         return databaseFailure(log, result.error, "nothing was recorded", readings.length);
-      const lines = result.value.entries.map(
+      const lines = result.value.map(
         (e) => `recorded ${e.metric} ${e.date}: ${e.value}${e.unit ? ` ${e.unit}` : ""}`,
       );
-      return report(lines, result.value.recorded);
+      return report(lines, result.value.length);
     },
   }),
   defineTool({

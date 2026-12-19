@@ -38,11 +38,13 @@ and history.
 ## Persistence rules
 
 - **Memories** (`createMemories`): ordinary memories are unique by source, date and text, where
-  null source or date is distinct from an empty string. Duplicates (stored or repeated within the
-  batch) are returned as `skipped` and the model is told "already stored". One
-  `INSERT ... ON CONFLICT DO NOTHING ... RETURNING` decides saved vs skipped. Importer rows with an
+  null source or date is distinct from an empty string. One
+  `INSERT ... ON CONFLICT DO NOTHING ... RETURNING` returns only the saved rows, so duplicates (stored
+  or repeated within the batch) are the difference, and the model is told how many were already
+  stored. Importer rows with an
   `externalId` still upsert on `(source, externalId)` and count as saved with the same id.
-- **Memory edits and deletes** report `updated` / `deleted` / `not_found` per id, in input order.
+- **Memory edits and deletes** report `updated` / `deleted` / `not found` per id, in input order.
+  Edits run one at a time, so a failed edit does not stop the next.
   Duplicate delete ids in one call are collapsed.
 - **Metrics** (`metrics.record`): the date defaults to today (the chat's local date) before
   deduplication; last value wins per date, metric and source. The returned effective entries drive

@@ -209,12 +209,29 @@ describe("Telegram tool-calling chat", () => {
           toolTurn([
             ["create_memories", { memories: [{ text: "Lost" }] }],
             ["create_memories", { memories: [{ text: "Kept" }] }],
+            [
+              "edit_memories",
+              {
+                edits: [
+                  { id: 1, text: "Milk" },
+                  { id: 99, text: "Ghost" },
+                  { id: 2, text: "Oat milk" },
+                ],
+              },
+            ],
           ]),
-          "Only the second note was saved.",
+          "Some of that was saved.",
         ],
       },
     });
 
+    await h.container.db
+      .insertInto("memories")
+      .values([
+        { id: 1, text: "Tea" },
+        { id: 2, text: "Milk" },
+      ])
+      .execute();
     await sql`CREATE TRIGGER fail_first BEFORE INSERT ON memories WHEN NEW.text = 'Lost'
         BEGIN SELECT RAISE(ABORT, 'private database detail'); END`.execute(h.container.db);
     await handleMessage(h.createCtx(), h.deps);
@@ -228,15 +245,17 @@ describe("Telegram tool-calling chat", () => {
           is_error: true,
           content: "database error, nothing was saved",
         },
-        { type: "tool_result", tool_use_id: "tu_2", content: "saved #1: Kept" },
+        { type: "tool_result", tool_use_id: "tu_2", content: "saved #3: Kept" },
+        {
+          type: "tool_result",
+          tool_use_id: "tu_3",
+          content: "could not update #1\nnot found: #99\nupdated #2",
+        },
       ],
     });
-    expect(await h.container.db.selectFrom("memories").select("text").execute()).toEqual([
-      { text: "Kept" },
-    ]);
-    expect(h.mockApi.sent[0].text).toBe(
-      "Only the second note was saved.\n\n_1 change saved, 1 failed_",
-    );
+    const rows = await h.container.db.selectFrom("memories").select("text").orderBy("id").execute();
+    expect(rows.map((r) => r.text)).toEqual(["Tea", "Oat milk", "Kept"]);
+    expect(h.mockApi.sent[0].text).toBe("Some of that was saved.\n\n_2 changes saved, 3 failed_");
     expect(JSON.stringify(h.mockAnthropic.requests)).not.toContain("private database detail");
   });
 
@@ -348,7 +367,7 @@ describe("Telegram tool-calling chat", () => {
     await handleMessage(h.createCtx({ text: "I like tea" }), h.deps);
 
     expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
-      { type: "tool_result", tool_use_id: "tu_1", content: "already stored, not saved again: Tea" },
+      { type: "tool_result", tool_use_id: "tu_1", content: "1 already stored, not saved again" },
     ]);
     expect(h.mockApi.sent).toEqual([{ chatId: "123", text: NO_RESPONSE_MESSAGE }]);
     const history = (await h.container.messages.getChatHistory({ chatId: "123" }))._unsafeUnwrap();

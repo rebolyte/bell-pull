@@ -91,11 +91,12 @@ export const memoryTools = [
       const result = await memory.createMemories(memories, pluginConfig);
       if (result.isErr())
         return databaseFailure(log, result.error, "nothing was saved", memories.length);
-      const { saved, skipped } = result.value;
+      const saved = result.value;
+      const skipped = memories.length - saved.length;
       return report(
         [
           ...saved.map((m) => `saved #${m.id}: ${m.date ? `${m.date} ` : ""}${m.text}`),
-          ...skipped.map((m) => `already stored, not saved again: ${m.text}`),
+          ...(skipped > 0 ? [`${skipped} already stored, not saved again`] : []),
         ],
         saved.length,
       );
@@ -107,16 +108,21 @@ export const memoryTools = [
       'Change the text or date of existing memories. Call when the user corrects or updates something already stored. Use the id from "[ID: n]" in the memory list or a search_memories result; if the memory isn\'t listed, search first. Each edit needs text or date.',
     schema: editInput,
     async execute({ edits }, { memory, log }) {
-      const result = await memory.editMemories(edits);
-      if (result.isErr())
-        return databaseFailure(log, result.error, "nothing was updated", edits.length);
-      const lines = result.value.map(({ id, status }) => {
-        if (status === "updated") return `updated #${id}`;
-        if (status === "not_found") return `not found: #${id}`;
-        return `could not update #${id}`;
-      });
-      const changed = result.value.filter((r) => r.status === "updated").length;
-      return report(lines, changed, result.value.length - changed);
+      const results = await Array.fromAsync(edits, (edit) =>
+        memory.editMemory(edit).match(
+          (found) => ({ changed: found, line: `${found ? "updated" : "not found:"} #${edit.id}` }),
+          (error) => {
+            log.error("Chat tool failed", { error });
+            return { changed: false, line: `could not update #${edit.id}` };
+          },
+        ),
+      );
+      const changed = R.sumBy(results, (r) => Number(r.changed));
+      return report(
+        results.map((r) => r.line),
+        changed,
+        edits.length - changed,
+      );
     },
   }),
   defineTool({
@@ -129,11 +135,11 @@ export const memoryTools = [
       const result = await memory.deleteMemories(targets);
       if (result.isErr())
         return databaseFailure(log, result.error, "nothing was deleted", targets.length);
-      const lines = result.value.map(({ id, status }) =>
-        status === "deleted" ? `deleted #${id}` : `not found: #${id}`,
+      const deleted = result.value;
+      const lines = targets.map((id) =>
+        deleted.includes(id) ? `deleted #${id}` : `not found: #${id}`,
       );
-      const changed = result.value.filter((r) => r.status === "deleted").length;
-      return report(lines, changed, result.value.length - changed);
+      return report(lines, deleted.length, targets.length - deleted.length);
     },
   }),
 ];

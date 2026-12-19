@@ -36,14 +36,14 @@ describe("Metrics Domain", () => {
 
       const result = await metrics.record([first, other, correction]);
 
-      expect(result._unsafeUnwrap()).toEqual({ recorded: 2, entries: [other, correction] });
+      expect(result._unsafeUnwrap()).toEqual([other, correction]);
       expect(await rows()).toEqual([correction, other]);
 
       const later = { ...first, value: 9, unit: "n" };
       const nextDay = { date: "2024-06-16", metric: "steps", value: 2, source: "a" };
-      expect((await metrics.record([later, nextDay]))._unsafeUnwrap().recorded).toBe(2);
+      expect((await metrics.record([later, nextDay]))._unsafeUnwrap()).toEqual([later, nextDay]);
       expect(await rows()).toEqual([later, other, { ...nextDay, unit: null }]);
-      expect((await metrics.record([]))._unsafeUnwrap()).toEqual({ recorded: 0, entries: [] });
+      expect((await metrics.record([]))._unsafeUnwrap()).toEqual([]);
     });
   });
 
@@ -128,8 +128,8 @@ describe("Metrics Domain", () => {
       ]);
 
       expect(result._unsafeUnwrap()).toEqual([
-        { metric: "nope", date: "2024-06-15", status: "not_found", deleted: 0 },
-        { metric: "mood", date: "2024-06-15", status: "deleted", deleted: 2 },
+        { metric: "nope", date: "2024-06-15", deleted: 0 },
+        { metric: "mood", date: "2024-06-15", deleted: 2 },
       ]);
       expect((await rows()).map((r) => r.date)).toEqual(["2024-06-16"]);
       expect((await metrics.deleteMetrics([]))._unsafeUnwrap()).toEqual([]);
