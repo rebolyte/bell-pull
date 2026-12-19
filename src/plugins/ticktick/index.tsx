@@ -382,20 +382,16 @@ export const ticktickPlugin: Plugin<TickTickConfig, PluginDeps> = {
                     ? (DateTime.fromISO(task.dueDate).toISODate() ?? null)
                     : null;
                   const tag = projectName ? toTag(projectName) : null;
-                  return memory.updateMemories(
-                    {
-                      memories: [
-                        {
-                          date,
-                          text: formatTask(task),
-                          tags: tag ? [tag] : undefined,
-                          externalId: task.id,
-                          original: JSON.stringify(task),
-                        },
-                      ],
-                      editMemories: [],
-                      deleteMemories: [],
-                    },
+                  return memory.createMemories(
+                    [
+                      {
+                        date,
+                        text: formatTask(task),
+                        tags: tag ? [tag] : undefined,
+                        externalId: task.id,
+                        original: JSON.stringify(task),
+                      },
+                    ],
                     pluginConfig,
                   );
                 }),

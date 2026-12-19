@@ -1,55 +1,66 @@
 import * as R from "remeda";
-import { ok, Result, ResultAsync } from "neverthrow";
+import { ok, okAsync, Result, ResultAsync } from "neverthrow";
 import {
   type LLMDeleteMetric,
   LLMDeleteMetricSchema,
   type LLMMetricEntry,
   LLMMetricEntrySchema,
+  type MetricKey,
   type Metric,
   type MetricEntry,
   parseMetric,
   type TrendSummary,
 } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
-import { bindDeps } from "../../utils/bind-deps.ts";
-import type { Deps } from "../../types/index.ts";
 import { extractTag } from "../../utils/string.ts";
 import { jsonParsed } from "../../utils/validate.ts";
+import { bindDeps } from "../../utils/bind-deps.ts";
+import type { Deps } from "../../types/index.ts";
 import { sql } from "kysely";
 
 type MetricsDeps = Deps<"db" | "log">;
 
+export type RecordMetricsResult = { recorded: number; entries: MetricEntry[] };
+
+const lastEntryPerSource = (entries: MetricEntry[]) =>
+  R.uniqueBy(entries.toReversed(), (entry) =>
+    JSON.stringify([entry.date, entry.metric, entry.source]),
+  ).toReversed();
+
 const record =
   ({ db, log }: MetricsDeps) =>
-  (entries: MetricEntry[]): ResultAsync<void, AppError> =>
-    ResultAsync.fromPromise(
-      (async () => {
-        if (R.isEmpty(entries)) return;
-        for (const e of entries) {
-          await db
-            .insertInto("metrics")
-            .values({
-              date: e.date,
-              metric: e.metric,
-              value: e.value,
-              unit: e.unit ?? null,
-              description: e.description ?? null,
-              source: e.source,
-              sourcePluginId: e.sourcePluginId ?? null,
-            })
-            .onConflict((oc) =>
-              oc.columns(["date", "metric", "source"]).doUpdateSet({
-                value: e.value,
-                unit: e.unit ?? null,
-                description: e.description ?? null,
-              }),
-            )
-            .execute();
-        }
-        log.info`Recorded ${entries.length} metrics`;
-      })(),
+  (input: MetricEntry[]): ResultAsync<RecordMetricsResult, AppError> => {
+    if (R.isEmpty(input)) return okAsync({ recorded: 0, entries: [] });
+    const entries = lastEntryPerSource(input);
+
+    return ResultAsync.fromPromise(
+      db
+        .insertInto("metrics")
+        .values(
+          entries.map((e) => ({
+            date: e.date,
+            metric: e.metric,
+            value: e.value,
+            unit: e.unit ?? null,
+            description: e.description ?? null,
+            source: e.source,
+            sourcePluginId: e.sourcePluginId ?? null,
+          })),
+        )
+        .onConflict((oc) =>
+          oc.columns(["date", "metric", "source"]).doUpdateSet({
+            value: sql`excluded.value`,
+            unit: sql`excluded.unit`,
+            description: sql`excluded.description`,
+          }),
+        )
+        .execute(),
       dbError("Failed to record metrics"),
-    );
+    ).map(() => {
+      log.info`Recorded ${entries.length} metrics`;
+      return { recorded: entries.length, entries };
+    });
+  };
 
 const query =
   ({ db }: MetricsDeps) =>
@@ -158,23 +169,34 @@ const formatTrendsForPrompt = (trendSummaries: TrendSummary[]): string => {
     .join("\n");
 };
 
+export type DeleteMetricResult = MetricKey & { status: "deleted" | "not_found"; deleted: number };
+
+const metricKey = (e: MetricKey) => JSON.stringify([e.metric, e.date]);
+
 const deleteMetrics =
   ({ db, log }: MetricsDeps) =>
-  (entries: LLMDeleteMetric[]): ResultAsync<void, AppError> =>
-    ResultAsync.fromPromise(
-      (async () => {
-        if (R.isEmpty(entries)) return;
-        for (const e of entries) {
-          await db
-            .deleteFrom("metrics")
-            .where("metric", "=", e.metric)
-            .where("date", "=", e.date)
-            .execute();
-        }
-        log.info`Deleted metrics: ${entries.map((e) => e.metric).join(", ")}`;
-      })(),
+  (input: MetricKey[]): ResultAsync<DeleteMetricResult[], AppError> => {
+    if (R.isEmpty(input)) return okAsync([]);
+    const entries = R.uniqueBy(input, metricKey);
+
+    return ResultAsync.fromPromise(
+      db
+        .deleteFrom("metrics")
+        .where((eb) =>
+          eb.or(entries.map((e) => eb.and([eb("metric", "=", e.metric), eb("date", "=", e.date)]))),
+        )
+        .returning(["metric", "date"])
+        .execute(),
       dbError("Failed to delete metrics"),
-    );
+    ).map((rows) => {
+      const counts = R.countBy(rows, metricKey);
+      log.info`Deleted ${rows.length} metrics`;
+      return entries.map((entry): DeleteMetricResult => {
+        const deleted = counts[metricKey(entry)] ?? 0;
+        return { ...entry, deleted, status: deleted > 0 ? "deleted" : "not_found" };
+      });
+    });
+  };
 
 const RecordMetricsSchema = jsonParsed(LLMMetricEntrySchema.array());
 const DeleteMetricsSchema = jsonParsed(LLMDeleteMetricSchema.array());

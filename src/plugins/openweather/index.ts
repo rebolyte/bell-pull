@@ -125,18 +125,14 @@ export const openweatherPlugin: Plugin<OpenWeatherConfig, PluginDeps> = {
               const text = formatForecast(data, units, config.TIMEZONE);
               const today = DateTime.now().setZone(config.TIMEZONE).toFormat("yyyy-MM-dd");
               return memory
-                .updateMemories(
-                  {
-                    memories: [
-                      {
-                        date: today,
-                        text,
-                        original: JSON.stringify(data),
-                      },
-                    ],
-                    editMemories: [],
-                    deleteMemories: [],
-                  },
+                .createMemories(
+                  [
+                    {
+                      date: today,
+                      text,
+                      original: JSON.stringify(data),
+                    },
+                  ],
                   pluginConfig,
                 )
                 .map(() => ({ weather: text }));
