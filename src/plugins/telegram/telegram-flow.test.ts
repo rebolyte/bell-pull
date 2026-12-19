@@ -259,6 +259,39 @@ describe("Telegram tool-calling chat", () => {
     expect(JSON.stringify(h.mockAnthropic.requests)).not.toContain("private database detail");
   });
 
+  it("reports a tool that throws to Claude, keeps earlier saves and still replies", async () => {
+    await using h = await createTestHarness({
+      anthropic: {
+        responses: [
+          toolTurn([
+            ["create_memories", { memories: [{ text: "Kept" }] }],
+            ["delete_memories", { ids: [1] }],
+            ["search_memories", { query: "tea" }],
+          ]),
+          "Saved, but something broke.",
+        ],
+      },
+    });
+    const crash = () => {
+      throw new Error("private bug detail");
+    };
+    const memory = { ...h.deps.memory, deleteMemories: crash, searchMemories: crash };
+
+    await handleMessage(h.createCtx(), { ...h.deps, memory });
+
+    const content = "unexpected error, the outcome is unknown";
+    expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
+      { type: "tool_result", tool_use_id: "tu_1", content: "saved #1: Kept" },
+      { type: "tool_result", tool_use_id: "tu_2", is_error: true, content },
+      { type: "tool_result", tool_use_id: "tu_3", is_error: true, content },
+    ]);
+    const rows = await h.container.db.selectFrom("memories").select("text").execute();
+    expect(rows).toEqual([{ text: "Kept" }]);
+    expect(h.mockApi.sent[0].text).toBe(
+      "Saved, but something broke.\n\n_1 change saved, 1 failed_",
+    );
+  });
+
   it("sends a fallback and runs no tools when the response is refused or cut off", async () => {
     const call = makeToolUseBlock("create_memories", { memories: [{ text: "x" }] });
     const cases = [

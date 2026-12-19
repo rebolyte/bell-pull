@@ -61,6 +61,7 @@ and history.
 | First request fails | Error goes to the existing bot error path |
 | Later request fails after writes | Rows stay. Fallback with the counts |
 | Refusal, truncation, or calls after the cap | No calls run. Fallback |
+| A tool throws | `is_error` result saying the outcome is unknown. Other calls still run. Counts as failed unless read-only |
 | Blank final text | Fallback. Pre-tool text is never sent |
 | Database error on one write | `is_error` result for that call. Other calls still run |
 | Delivery fails | Retries only the Telegram send, never a tool write |

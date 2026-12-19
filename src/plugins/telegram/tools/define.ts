@@ -1,4 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import { ResultAsync } from "neverthrow";
 import * as R from "remeda";
 import * as z from "zod";
 import type { PluginConfig } from "../../../domains/plugins/index.ts";
@@ -38,11 +39,13 @@ export const defineTool = <I>({
   name,
   description,
   schema,
+  readOnly = false,
   execute,
 }: {
   name: string;
   description: string;
   schema: z.ZodType<I>;
+  readOnly?: boolean;
   execute: (input: I, context: ToolContext) => Promise<ToolOutput>;
 }) => ({
   definition: { name, description, strict: true, input_schema: toInputSchema(schema) },
@@ -50,7 +53,13 @@ export const defineTool = <I>({
     const parsed = schema.safeParse(input);
     if (!parsed.success)
       return failure(`invalid input for ${name}:\n${z.prettifyError(parsed.error)}`);
-    return execute(parsed.data, context);
+    return ResultAsync.fromThrowable(execute, (error) => error)(parsed.data, context).match(
+      (output) => output,
+      (error) => {
+        context.log.error("Chat tool threw", { tool: name, error });
+        return failure("unexpected error, the outcome is unknown", readOnly ? 0 : 1);
+      },
+    );
   },
 });
 

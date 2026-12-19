@@ -73,6 +73,7 @@ export const memoryTools = [
     description:
       "Search stored memories by keywords and/or a date range. Call this before saying you don't know or don't remember something, before editing or deleting a memory that isn't in the memory list you were given, and to look at date ranges that aren't listed. Results show each memory with its \"[ID: n]\". Provide at least one of query, from, to.",
     schema: searchInput,
+    readOnly: true,
     async execute(input, { memory, log }) {
       const result = await memory.searchMemories(input);
       if (result.isErr()) return databaseFailure(log, result.error, "search failed", 0);

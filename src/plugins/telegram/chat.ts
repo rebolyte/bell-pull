@@ -130,7 +130,7 @@ async function answer(
     const next: Result<State, AppError> =
       state.step === "askClaude"
         ? await askClaude(state.turn, deps)
-        : await runTools(state.turn, state.response);
+        : ok(await runTools(state.turn, state.response));
     if (next.isErr()) return err(next.error);
     state = next.value;
   }
@@ -166,9 +166,9 @@ function afterResponse(turn: ChatTurn, response: LLMReply, debug: boolean): Stat
   return { step: "runTools", turn, response };
 }
 
-async function runTools(turn: ChatTurn, response: LLMReply): Promise<Result<State, AppError>> {
+async function runTools(turn: ChatTurn, response: LLMReply): Promise<State> {
   const { blocks, writes } = await executeTools(response.toolCalls, turn.toolContext);
-  return ok({
+  return {
     step: "askClaude",
     turn: {
       ...turn,
@@ -183,7 +183,7 @@ async function runTools(turn: ChatTurn, response: LLMReply): Promise<Result<Stat
         failed: turn.writes.failed + writes.failed,
       },
     },
-  });
+  };
 }
 
 const fallback = (writes: Writes, content = NO_RESPONSE_MESSAGE): Reply => ({
