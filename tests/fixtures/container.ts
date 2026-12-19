@@ -35,6 +35,7 @@ export type TestHarness = {
   deps: BotDeps;
   createCtx: (opts?: MockGrammyContextOptions) => Filter<Context, "message">;
   cleanup: () => Promise<void>;
+  [Symbol.asyncDispose]: () => Promise<void>;
 };
 
 export const buildTestContainer = (parts: {
@@ -65,6 +66,7 @@ export const createTestHarness = async (opts: TestContainerOptions = {}): Promis
     telegram: { makeBot, retry: fastRetry },
   });
 
+  const cleanup = () => db.destroy();
   return {
     container,
     mockAnthropic,
@@ -72,6 +74,7 @@ export const createTestHarness = async (opts: TestContainerOptions = {}): Promis
     deps: container,
     createCtx: (ctxOpts) =>
       createMockGrammyContext(mockApi, ctxOpts) as unknown as Filter<Context, "message">,
-    cleanup: () => db.destroy(),
+    cleanup,
+    [Symbol.asyncDispose]: cleanup,
   };
 };
