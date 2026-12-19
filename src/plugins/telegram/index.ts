@@ -9,13 +9,10 @@ import { ResultAsync } from "neverthrow";
 import * as R from "remeda";
 import type { Deps, Plugin } from "../../types/index.ts";
 
-import { definitions } from "./tools/index.ts";
-import { NO_RESPONSE_MESSAGE, REFUSAL_MESSAGE } from "../../services/llm.ts";
 import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
 import { configSchema, resolveConfig, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
-import { makeFooter } from "./footer.ts";
-import { runToolLoop } from "./tool-loop.ts";
+import { answer } from "./tool-loop.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
@@ -132,30 +129,30 @@ export const handleMessage = async (
             ? `${basePrompt}\n\n${makeIntakePrompt(settings)}`
             : basePrompt;
 
-        const run = runToolLoop({
-          generate: llm.generate,
-          log,
-          toolContext: {
-            memory,
-            metrics,
-            log,
-            today: todayStr,
-            pluginConfig: telegramConfig ?? undefined,
-          },
-        });
-
-        return run({
-          systemPrompt,
-          messages: messagesDomain.mapToLLM(history),
-          tools: definitions,
-        });
+        return ResultAsync.fromSafePromise(
+          answer(
+            {
+              systemPrompt,
+              messages: messagesDomain.mapToLLM(history),
+              round: 0,
+              writes: { changed: 0, failed: 0 },
+              toolContext: {
+                memory,
+                metrics,
+                log,
+                today: todayStr,
+                pluginConfig: telegramConfig ?? undefined,
+              },
+            },
+            { llm, log, config },
+          ),
+        ).andThen((result) => result);
       });
     })
-    .andThen(({ text, rounds, ended, replied }) =>
+    .andThen((reply) =>
       sendAndStoreMessage({
         msgCtx,
-        content: text ?? (ended === "refusal" ? REFUSAL_MESSAGE : NO_RESPONSE_MESSAGE),
-        footer: makeFooter({ rounds, replied, debug: config.LOG_LEVEL === "debug" }) ?? undefined,
+        ...reply,
         messagesDomain,
         config,
         retry,

@@ -75,7 +75,7 @@ export const memoryTools = [
     schema: searchInput,
     async execute(input, { memory, log }) {
       const result = await memory.searchMemories(input);
-      if (result.isErr()) return databaseFailure(log, result.error, "search failed", 1);
+      if (result.isErr()) return databaseFailure(log, result.error, "search failed", 0);
       const content = result.value.length
         ? memory.formatMemoriesForPrompt(result.value)
         : "No memories matched.";

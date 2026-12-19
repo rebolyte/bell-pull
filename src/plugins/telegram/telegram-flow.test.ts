@@ -179,6 +179,7 @@ describe("Telegram Message Flow", () => {
           { metric: "mood", date: "2026-01-01", source: "telegram", value: 5 },
         ]);
         await handleMessage(h.createCtx(), h.deps);
+        expect(h.mockApi.sent[0].text).toBe("No changes.");
         expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual(
           calls.map(([name], index) => ({
             type: "tool_result",
@@ -575,7 +576,7 @@ describe("Telegram Message Flow", () => {
         expect(h.mockAnthropic.requests[4].tools).toEqual(h.mockAnthropic.requests[0].tools);
         expect(h.mockAnthropic.requests[4].messages).toHaveLength(9);
         expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
-        expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Enough searching." }]);
+        expect(h.mockApi.sent).toEqual([{ chatId: "123", text: NO_RESPONSE_MESSAGE }]);
       } finally {
         await h.cleanup();
       }
@@ -661,13 +662,13 @@ describe("Telegram Message Flow", () => {
       }
     });
 
-    it("delivers text-only truncation", async () => {
+    it("discards text-only truncation", async () => {
       const h = await createTestHarness({
         anthropic: { responses: [makeMessageResponse("Partial", { stop_reason: "max_tokens" })] },
       });
       try {
         await handleMessage(h.createCtx(), h.deps);
-        expect(h.mockApi.sent[0].text).toBe("Partial");
+        expect(h.mockApi.sent[0].text).toBe(NO_RESPONSE_MESSAGE);
       } finally {
         await h.cleanup();
       }
@@ -700,22 +701,105 @@ describe("Telegram Message Flow", () => {
       }
     });
 
-    it("falls back to earlier text when the final reply is empty", async () => {
+    it("does not repeat a premature save claim when a duplicate is skipped", async () => {
       const h = await createTestHarness({
         anthropic: {
           responses: [
-            toolTurn([["create_memories", { memories: [{ text: "Tea" }] }]], "Noted, sir."),
+            toolTurn([["create_memories", { memories: [{ text: "Tea" }] }]], "I saved a new note"),
             makeMessageResponse([]),
           ],
         },
       });
-
       try {
+        await h.container.db
+          .insertInto("memories")
+          .values({ text: "Tea", source: "telegram" })
+          .execute();
         await handleMessage(h.createCtx({ text: "I like tea" }), h.deps);
-
-        expect(h.mockApi.sent).toEqual([
-          { chatId: "123", text: "Noted, sir.\n\n_1 change saved_" },
+        expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
+          {
+            type: "tool_result",
+            tool_use_id: "tu_1",
+            content: "already stored, not saved again: Tea",
+          },
         ]);
+        expect(h.mockApi.sent).toEqual([{ chatId: "123", text: NO_RESPONSE_MESSAGE }]);
+        const history = (
+          await h.container.messages.getChatHistory({ chatId: "123" })
+        )._unsafeUnwrap();
+        expect(history.map((m) => m.message)).toEqual(["I like tea", NO_RESPONSE_MESSAGE]);
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("keeps failed writes in the count after a later success on another target", async () => {
+      const h = await createTestHarness({
+        anthropic: {
+          responses: [
+            toolTurn([["delete_memories", { ids: [99] }]], undefined, "miss"),
+            toolTurn([["delete_memories", { ids: [1] }]], undefined, "hit"),
+            "One removed.",
+          ],
+        },
+      });
+      try {
+        await h.container.db.insertInto("memories").values({ id: 1, text: "Forget" }).execute();
+        await handleMessage(h.createCtx(), h.deps);
+        expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
+          { type: "tool_result", tool_use_id: "miss_1", is_error: true, content: "not found: #99" },
+        ]);
+        expect(h.mockApi.sent[0].text).toBe("One removed.\n\n_1 change saved, 1 failed_");
+        expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("reports search errors to Claude without counting a failed write", async () => {
+      const h = await createTestHarness({
+        anthropic: {
+          responses: [toolTurn([["search_memories", { query: "tea" }]]), "Could not search."],
+        },
+      });
+      try {
+        const memory = {
+          ...h.deps.memory,
+          searchMemories: () => errAsync(appError("db", "private details")),
+        };
+        await handleMessage(h.createCtx(), { ...h.deps, memory });
+        expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
+          {
+            type: "tool_result",
+            tool_use_id: "tu_1",
+            is_error: true,
+            content: "database error, search failed",
+          },
+        ]);
+        expect(h.mockApi.sent[0].text).toBe("Could not search.");
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("counts only effective saves in debug mode", async () => {
+      const h = await createTestHarness({
+        config: { LOG_LEVEL: "debug" },
+        anthropic: {
+          responses: [
+            toolTurn([
+              [
+                "create_memories",
+                { memories: [{ text: "Tea" }, { text: "Tea" }, { text: "Honey" }] },
+              ],
+            ]),
+            "Noted.",
+          ],
+        },
+      });
+      try {
+        await handleMessage(h.createCtx(), h.deps);
+        expect(h.mockApi.sent[0].text).toBe("Noted.\n\n_2 changes saved_");
       } finally {
         await h.cleanup();
       }

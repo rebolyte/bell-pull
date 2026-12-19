@@ -1,37 +1,34 @@
 import type Anthropic from "@anthropic-ai/sdk";
+import * as R from "remeda";
 import type { ToolCall } from "../../../services/llm.ts";
-import { failure, type ToolContext } from "./define.ts";
+import { failure, type ToolContext, type Writes } from "./define.ts";
 import { memoryTools } from "./memory.ts";
 import { metricsTools } from "./metrics.ts";
 
 const tools = [...memoryTools, ...metricsTools];
 export const definitions = tools.map((tool) => tool.definition);
 
-export type Outcome =
-  | { kind: "done"; call: ToolCall; summary: string; changed: number; failed: number }
-  | { kind: "failed"; call: ToolCall; error: string; failed: number };
+export type ToolResults = { blocks: Anthropic.ToolResultBlockParam[]; writes: Writes };
 
-export async function executeTool(call: ToolCall, context: ToolContext): Promise<Outcome> {
+async function executeTool(call: ToolCall, context: ToolContext) {
   const tool = tools.find((t) => t.definition.name === call.name);
-  const output = tool
-    ? await tool.run(call.input, context)
-    : failure(`unknown tool: ${call.name}`, 1);
+  const output = tool ? await tool.run(call.input, context) : failure(`unknown tool: ${call.name}`);
   context.log.info`tool ${call.name}: ${output.is_error ? "failed" : "done"}`;
-  return output.is_error
-    ? { kind: "failed", call, error: output.content, failed: output.failed }
-    : {
-        kind: "done",
-        call,
-        summary: output.content,
-        changed: output.changed,
-        failed: output.failed,
-      };
+  const { changed, failed, ...result } = output;
+  return {
+    changed,
+    failed,
+    block: { type: "tool_result" as const, tool_use_id: call.id, ...result },
+  };
 }
 
-export const toToolResult = (outcome: Outcome): Anthropic.ToolResultBlockParam => ({
-  type: "tool_result",
-  tool_use_id: outcome.call.id,
-  ...(outcome.kind === "failed"
-    ? { content: outcome.error, is_error: true }
-    : { content: outcome.summary }),
-});
+export async function executeTools(calls: ToolCall[], context: ToolContext): Promise<ToolResults> {
+  const results = await Array.fromAsync(calls, (call) => executeTool(call, context));
+  return {
+    blocks: results.map((r) => r.block),
+    writes: {
+      changed: R.sumBy(results, (r) => r.changed),
+      failed: R.sumBy(results, (r) => r.failed),
+    },
+  };
+}

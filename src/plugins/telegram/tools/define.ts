@@ -49,12 +49,12 @@ export const defineTool = <I>({
   async run(input: unknown, context: ToolContext): Promise<ToolOutput> {
     const parsed = schema.safeParse(input);
     if (!parsed.success)
-      return failure(`invalid input for ${name}:\n${z.prettifyError(parsed.error)}`, 1);
+      return failure(`invalid input for ${name}:\n${z.prettifyError(parsed.error)}`);
     return execute(parsed.data, context);
   },
 });
 
-export const failure = (content: string, failed: number): ToolOutput => ({
+export const failure = (content: string, failed = 0): ToolOutput => ({
   content,
   is_error: true,
   changed: 0,
