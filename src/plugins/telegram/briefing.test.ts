@@ -2,7 +2,7 @@ import { describe, it } from "bun:test";
 import { expect } from "bun:test";
 import { DateTime } from "luxon";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
-import { says, startApp } from "../../../tests/harness/index.ts";
+import { startApp } from "../../../tests/harness/index.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
 const makeMockBot = (mockApi: { sendMessage: unknown }) => ({ api: mockApi }) as any;
@@ -153,12 +153,27 @@ describe("Daily Briefing", () => {
 });
 
 describe("Daily briefing job", () => {
+  const job = "telegram-send-daily-briefing";
+
   it("retries delivery, sends to the configured chat and stores the reply", async () => {
-    await using app = await startApp({ failSends: 1, memories: [{ text: "Likes tea" }] });
+    await using app = await startApp({
+      failSends: 1,
+      memories: [{ text: "Likes tea" }],
+      claude: ["Good morning, sir."],
+    });
 
-    await app.dashboard.runJob("telegram-send-daily-briefing", says("Good morning, sir."));
+    expect(await app.dashboard.runJob("telegram", job)).toBeNull();
 
-    expect(app.telegram.attempts()).toBe(2);
-    expect(await app.chat()).toEqual([says("Good morning, sir.")]);
+    expect(app.requests[0].messages[0].content).toContain("Likes tea");
+    expect(app.telegram.attempts).toBe(2);
+    expect(app.telegram.sent).toEqual(["Good morning, sir."]);
+    expect(await app.chat()).toEqual(["bot: Good morning, sir."]);
+  });
+
+  it("shows the failure and sends nothing when the API fails", async () => {
+    await using app = await startApp({ claude: [new Error("API down")] });
+
+    expect(await app.dashboard.runJob("telegram", job)).toBeTruthy();
+    expect(app.telegram.sent).toEqual([]);
   });
 });

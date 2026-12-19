@@ -2,44 +2,36 @@ import { Bot, type Context } from "grammy";
 import type { TelegramRuntime } from "../../src/types/index.ts";
 import { withRetry } from "../../src/utils/retry.ts";
 
-const botInfo = {
-  id: 1,
-  is_bot: true,
-  first_name: "Noelle",
-  username: "noelle_bot",
-} as Context["me"];
+const botInfo = { id: 1, is_bot: true, first_name: "Noelle", username: "noelle_bot" };
 
-export type Sent = { chatId: string; text: string };
-
-export const makeFakeTelegram = ({ failSends = 0 } = {}) => {
-  let toFail = failSends;
-  let attempts = 0;
-  const sent: Sent[] = [];
-  const problems: string[] = [];
+export const makeFakeTelegram = ({
+  chatId,
+  failSends = 0,
+}: {
+  chatId: string;
+  failSends?: number;
+}) => {
+  const state = { sent: [] as string[], attempts: 0, toFail: failSends };
 
   const makeBot: TelegramRuntime["makeBot"] = ({ config }) => {
-    const bot = new Bot(config.TELEGRAM_BOT_TOKEN, { botInfo });
+    const bot = new Bot(config.TELEGRAM_BOT_TOKEN, { botInfo: botInfo as Context["me"] });
     bot.api.config.use((_prev, method, payload) => {
-      if (method !== "sendMessage") {
-        problems.push(`unexpected Telegram API call: ${method}`);
-      } else if (toFail-- > 0) {
-        attempts += 1;
+      const { chat_id, text } = payload as { chat_id: string | number; text: string };
+      state.attempts += 1;
+      if (method === "sendMessage" && state.toFail-- > 0)
         return Promise.resolve({ ok: false, error_code: 500, description: "send failed" } as never);
-      } else {
-        attempts += 1;
-        const { chat_id, text } = payload as { chat_id: string | number; text: string };
-        sent.push({ chatId: String(chat_id), text });
-      }
-      return Promise.resolve({ ok: true, result: { message_id: sent.length, date: 0 } } as never);
+      const wrong = method !== "sendMessage" || String(chat_id) !== chatId;
+      state.sent.push(wrong ? `${method} to ${chat_id}: ${text}` : text);
+      return Promise.resolve({
+        ok: true,
+        result: { message_id: state.sent.length, date: 0 },
+      } as never);
     });
     return bot;
   };
 
   return {
+    state,
     runtime: { makeBot, retry: withRetry({ attempts: 3, delayMs: 10 }) } satisfies TelegramRuntime,
-    attempts: () => attempts,
-    drain: () => ({ sent: sent.splice(0), problems: problems.splice(0) }),
   };
 };
-
-export type FakeTelegram = ReturnType<typeof makeFakeTelegram>;
