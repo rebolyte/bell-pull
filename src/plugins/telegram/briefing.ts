@@ -31,6 +31,7 @@ const generateBriefingContent = (
   return llm.generateText({
     messages: [{ role: "user", content: briefingPrompt }],
     systemPrompt: prompts.backstory,
+    effort: "medium",
   });
 };
 

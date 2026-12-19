@@ -69,6 +69,7 @@ export const sendWeeklyRetrospective = (
       return llm.generateText({
         messages: [{ role: "user", content: retroPrompt }],
         systemPrompt: backstory,
+        effort: "medium",
       });
     })
     .andThen((content) => {
