@@ -19,7 +19,7 @@ import type { ToolContext, Writes } from "./tools/define.ts";
 import { definitions, executeTools } from "./tools/index.ts";
 
 export type BotDeps = Deps<
-  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
+  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins" | "telegram"
 > & {
   retry?: RetryFn;
 };

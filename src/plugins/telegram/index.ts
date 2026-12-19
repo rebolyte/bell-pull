@@ -2,7 +2,7 @@ import { type CommandContext, Context, webhookCallback as telegramWebhookCallbac
 import type { Plugin } from "../../types/index.ts";
 import { handleMessage, type BotDeps } from "./chat.ts";
 import { configSchema, type TelegramConfig } from "./schema.ts";
-import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
+import { extractContext, handleBotError, onlyChat, sendAndStoreMessage } from "./lib.ts";
 import { withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
@@ -50,12 +50,13 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   name: "telegram",
   configSchema,
   init: (apps, container) => {
-    const bot = makeBot({ config: container.config });
+    const bot = container.telegram.makeBot({ config: container.config });
+    const deps: BotDeps = { ...container, retry: container.telegram.retry };
 
     bot.use(onlyChat({ chatId: container.config.TELEGRAM_CHAT_ID, log: container.log }));
-    bot.command("start", (ctx) => handleStartCommand(ctx, container));
-    bot.command("help", (ctx) => handleHelpCommand(ctx, container));
-    bot.on("message", (ctx) => handleMessage(ctx, container));
+    bot.command("start", (ctx) => handleStartCommand(ctx, deps));
+    bot.command("help", (ctx) => handleHelpCommand(ctx, deps));
+    bot.on("message", (ctx) => handleMessage(ctx, deps));
 
     // https://grammy.dev/guide/deployment-types
     apps.public.use(
@@ -69,7 +70,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
       fields: ["briefingPrompt"],
       schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
       run: (container, _job) => {
-        const bot = makeBot({ config: container.config });
+        const bot = container.telegram.makeBot({ config: container.config });
         return sendDailyBriefing(bot, container).map((chunks) => ({
           sent: chunks.length,
         }));

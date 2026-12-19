@@ -7,6 +7,7 @@ import type { AppConfig } from "../../src/services/config.ts";
 import { makeLlmService } from "../../src/services/llm.ts";
 import type { BotDeps } from "../../src/plugins/telegram/index.ts";
 import { withRetry } from "../../src/utils/retry.ts";
+import { makeBot } from "../../src/plugins/telegram/lib.ts";
 import { testConfig } from "./config.ts";
 import {
   createMockAnthropic,
@@ -42,6 +43,8 @@ export const createTestHarness = async (opts: TestContainerOptions = {}): Promis
   const mockAnthropic = createMockAnthropic(opts.anthropic);
   const mockApi = createMockTelegramApi(opts.telegram);
 
+  const fastRetry = withRetry({ attempts: 3, delayMs: 10 });
+
   const services: Services = {
     config,
     db,
@@ -49,11 +52,10 @@ export const createTestHarness = async (opts: TestContainerOptions = {}): Promis
     llm: makeLlmService(config, silentLogger, {
       anthropic: mockAnthropic.client,
     }),
+    telegram: { makeBot, retry: fastRetry },
   };
 
   const container = bootstrap(services);
-
-  const fastRetry = withRetry({ attempts: 3, delayMs: 10 });
 
   const deps: BotDeps = { ...container, retry: fastRetry };
 
