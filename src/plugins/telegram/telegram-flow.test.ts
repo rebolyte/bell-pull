@@ -234,7 +234,7 @@ describe("Telegram tool-calling chat", () => {
     expect(await app.memories()).toMatchObject([{ text: "Kept" }]);
   });
 
-  it("caps tool rounds: the fifth request must forbid tools", async () => {
+  it("caps tool rounds: the fifth request forbids tools and a tool call there gets the fallback", async () => {
     await using app = await startApp();
     const round = [calls("search_memories", { query: "x" }), gets("No memories matched.")];
 
@@ -244,7 +244,8 @@ describe("Telegram tool-calling chat", () => {
       ...round,
       ...round,
       ...round,
-      says("Enough searching."),
+      calls("create_memories", { memories: [{ text: "Forbidden" }] }),
+      replies(NO_RESPONSE_MESSAGE),
     );
 
     expect(await app.memories()).toEqual([]);
