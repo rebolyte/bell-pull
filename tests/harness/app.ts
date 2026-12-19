@@ -27,6 +27,7 @@ export type StartAppOptions = {
 };
 
 const USER_ID = 456;
+const STRANGER_CHAT = "999000";
 
 export const startApp = async (opts: StartAppOptions = {}) => {
   const config = { ...testConfig, ...opts.config };
@@ -71,7 +72,7 @@ export const startApp = async (opts: StartAppOptions = {}) => {
   const env = { claude, telegram, chatId };
   const dashboard = makeDashboard({ admin: apps.admin, container, plugins });
 
-  const postUpdate = (text: string) =>
+  const postUpdate = (text: string, from = chatId) =>
     apps.public.request("/webhook/telegram", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -80,7 +81,7 @@ export const startApp = async (opts: StartAppOptions = {}) => {
         message: {
           message_id: 1,
           date: Math.floor(Date.now() / 1000),
-          chat: { id: Number(chatId), type: "private", first_name: SENDER },
+          chat: { id: Number(from), type: "private", first_name: SENDER },
           from: { id: USER_ID, is_bot: false, first_name: SENDER },
           text,
         },
@@ -96,7 +97,10 @@ export const startApp = async (opts: StartAppOptions = {}) => {
           env,
           steps,
           async (turn) => {
-            const res = await postUpdate(turn.user!);
+            const res =
+              turn.stranger === undefined
+                ? await postUpdate(turn.user!)
+                : await postUpdate(turn.stranger, STRANGER_CHAT);
             return res.status === 200
               ? []
               : [`webhook answered ${res.status}: ${await res.text()}`];

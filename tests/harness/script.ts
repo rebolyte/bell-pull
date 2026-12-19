@@ -1,12 +1,13 @@
 export type Matcher = string | RegExp;
 
-type Text = { kind: "user" | "says" | "replies"; text: string };
+type Text = { kind: "user" | "stranger" | "says" | "replies"; text: string };
 export type Call = { kind: "calls"; tool: string; input: unknown };
 export type Gets = { kind: "gets"; match: Matcher; error: boolean };
 type Bare = { kind: "refuses" | "cutOff" | "apiFails" | "ignored" };
 export type Step = Text | Call | Gets | Bare;
 
 export const user = (text: string): Step => ({ kind: "user", text });
+export const stranger = (text: string): Step => ({ kind: "stranger", text });
 export const says = (text: string): Step => ({ kind: "says", text });
 export const replies = (text: string): Step => ({ kind: "replies", text });
 export const calls = (tool: string, input: unknown): Step => ({ kind: "calls", tool, input });
@@ -20,6 +21,7 @@ export const ignored = (): Step => ({ kind: "ignored" });
 export const render = (step: Step): string => {
   switch (step.kind) {
     case "user":
+    case "stranger":
     case "says":
     case "replies":
       return `${step.kind}(${JSON.stringify(step.text)})`;
@@ -48,6 +50,7 @@ export type Response = {
 
 export type Turn = {
   user?: string;
+  stranger?: string;
   steps: Step[];
   responses: Response[];
   replies: string[];
@@ -102,13 +105,16 @@ const readResponses = (steps: Step[]): [Response[], Step[]] => {
 
 export const parseTurn = (steps: Step[], { job = false } = {}): Turn => {
   const head = steps[0];
-  const [responses, rest] = readResponses(head?.kind === "user" ? steps.slice(1) : steps);
+  const [responses, rest] = readResponses(
+    head?.kind === "user" || head?.kind === "stranger" ? steps.slice(1) : steps,
+  );
   const stray = rest.find((s) => s.kind !== "replies" && s.kind !== "ignored");
   if (stray) throw new Error(`Bad conversation script: unexpected ${render(stray)}`);
 
   const last = responses.at(-1);
   const turn: Turn = {
     user: head?.kind === "user" ? head.text : undefined,
+    stranger: head?.kind === "stranger" ? head.text : undefined,
     steps,
     responses,
     replies: rest.flatMap((s) => (s.kind === "replies" ? [s.text] : [])),
@@ -126,7 +132,7 @@ export const parseTurn = (steps: Step[], { job = false } = {}): Turn => {
 
 export const splitTurns = (steps: Step[]): Step[][] =>
   steps.reduce<Step[][]>((turns, step) => {
-    if (step.kind === "user") return [...turns, [step]];
+    if (step.kind === "user" || step.kind === "stranger") return [...turns, [step]];
     if (!turns.length)
       throw new Error(`Bad conversation script: ${render(step)} before any user(...)`);
     return [...turns.slice(0, -1), [...turns.at(-1)!, step]];

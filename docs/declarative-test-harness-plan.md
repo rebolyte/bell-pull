@@ -1,7 +1,7 @@
 # Declarative integration tests
 
-Status: planned, not built. Start after #21 (Telegram tool calls) merges; the tests named here live
-there.
+Status: built (harness in `tests/harness/`). Telegram flow tests and dashboard settings tests use it;
+`llm.test.ts` and the domain tests stay direct. Production changes below are done.
 
 ## Goal
 
@@ -46,7 +46,8 @@ it("finds an unlisted memory and edits it", async () => {
 | `says(text)` | Fake Claude's final text, which must also reach Telegram |
 | `replies(text)` | What Telegram receives when it differs from Claude's text: footer, apology, fallback |
 | `refuses()`, `cutOff()`, `apiFails()` | Fake Claude's failure modes |
-| `ignored()` | The app deliberately sends nothing (slash commands) |
+| `ignored()` | The app deliberately sends nothing (slash commands, strangers) |
+| `stranger(text)` | Like `user`, but from another chat ID. Must be followed by `ignored()` |
 
 A user turn must end in `says`, `replies` or `ignored`, so a silent failure cannot pass. `runJob` may
 end in `apiFails()` with nothing sent, but then the job's failure surfaces as a rejected promise.
@@ -96,11 +97,12 @@ await app.dashboard.runJob("telegram-send-daily-briefing", says("Good morning, s
 
 ## Production changes
 
-- The Telegram plugin builds its own `Bot` in `init` and in the briefing job. Inject the bot factory
-  and the retry policy through the container, so tests can capture sends and retry fast.
+- The Telegram plugin builds its own `Bot` in `init` and in the briefing job. The bot factory and the
+  retry policy are injected through the container (`container.telegram`), also for the retrospective
+  job and the chat handlers.
 - Saving settings always registers cron jobs (`routes/dashboard/plugins.tsx`,
-  `services/plugins-rpc.ts`), even when the server started with `enableCrons: false`. Both should
-  respect it.
+  `services/plugins-rpc.ts`), even when the server started with `enableCrons: false`. Both now
+  respect it. `makeApiRoutes` builds its Hono app per call so the flag is not shared between apps.
 
 ## What to test where
 
@@ -115,4 +117,5 @@ await app.dashboard.runJob("telegram-send-daily-briefing", says("Good morning, s
 3. Convert the rest of `telegram-flow.test.ts`.
 4. Add dashboard tests.
 5. Delete lower-level tests made redundant. Break the code deliberately, before and after, to
-   confirm the same regressions are caught.
+   confirm the same regressions are caught. Done: little was redundant; the briefing prompt tests,
+   chunking, footer and middleware tests stay direct.

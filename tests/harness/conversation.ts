@@ -34,7 +34,7 @@ export const runConversation = async (
     const { sent, problems: apiProblems } = telegram.drain();
 
     const actual = [
-      ...(turn.user === undefined ? [] : [render(script[0])]),
+      ...(chat ? [render(script[0])] : []),
       ...report.lines,
       ...replyLines(
         script,

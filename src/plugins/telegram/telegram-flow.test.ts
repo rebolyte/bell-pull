@@ -11,6 +11,7 @@ import {
   replies,
   says,
   startApp,
+  stranger,
   user,
 } from "../../../tests/harness/index.ts";
 import { appError } from "../../errors.ts";
@@ -298,6 +299,15 @@ describe("Telegram tool-calling chat", () => {
       user("Hello"),
       replies(apology("I am having trouble accessing my records at the moment.")),
     );
+  });
+
+  it("ignores messages from other chats: nothing is sent, asked or stored", async () => {
+    await using app = await startApp();
+
+    await app.telegram.conversation(stranger("Hello"), ignored());
+
+    expect(await app.chat()).toEqual([]);
+    expect(await app.memories()).toEqual([]);
   });
 
   it("answers empty text with an apology and ignores slash commands, without calling the LLM", async () => {
