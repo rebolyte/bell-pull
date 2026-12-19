@@ -73,7 +73,7 @@ successful writes only at `LOG_LEVEL=debug`. It is never stored in history.
 - Query text becomes quoted terms joined with `OR` (`toFtsQuery`). Non-letter and non-digit
   characters split terms, one-character tokens are dropped, so model text is never FTS syntax. A
   query that cleans to nothing falls back to the range; with no range the result is empty.
-- FTS5 table `memories_fts` (migration 0006, porter stemming) indexes text and tags, ordered by
+- FTS5 table `memories_fts` (migration `0006_memories_search_and_uniqueness`, porter stemming) indexes text and tags, ordered by
   `bm25`. Range only orders by date, then id.
 - `limit` defaults to 20 and is capped at 50. Values below one are clamped to one in code.
 - Prompt memories: under `memoryInlineThreshold` (default 200) all are listed. At or above it, dated
@@ -89,7 +89,7 @@ successful writes only at `LOG_LEVEL=debug`. It is never stored in history.
    the existing stored value. Paste the new default (`DEFAULT_SYSTEM_PROMPT`, which uses
    `{{memories}}`, `{{topMetrics}}`, `{{date}}`) into the field, or remove the `systemPrompt` key
    from the telegram row in `plugin_configs` with SQL. Do this at deploy, before sending messages.
-2. **Check for duplicate memories before migrating.** Migration 0007 refuses to run if ordinary
+2. **Check for duplicate memories before migrating.** Migration 0006 refuses to run if ordinary
    memories (no `external_id`) repeat the same source, date and text. It throws
    `Resolve duplicate memory IDs before migrating: <ids> / <ids>`. Rows are untouched. Decide which
    to keep, delete the rest by hand, rerun. To preview:
@@ -100,18 +100,33 @@ successful writes only at `LOG_LEVEL=debug`. It is never stored in history.
    ```
 
 3. **Migrate.** `bun migrate.ts` backs up the database to `<name>.backup-<UTC stamp>.db` first
-   (`VACUUM INTO`); `--dev` skips the backup. Adds the FTS table and triggers (0006) and the
-   nullable-key unique index (0007).
+   (`VACUUM INTO`); `--dev` skips the backup. One migration, `0006_memories_search_and_uniqueness`,
+   runs the duplicate check, then adds the FTS table, triggers and backfill and the nullable-key
+   unique index, all in one transaction.
 4. **Verify.** Send a chat message, a save, a recall for a memory outside the prompt, a correction.
    Check the rows and the Telegram reply.
+
+### Databases that ran the earlier migrations
+
+This branch once shipped the same schema as two migrations, `0006_memories_fts` and
+`0007_memory_uniqueness`. They no longer exist, and the combined migration has a new name on
+purpose: a database that already ran `0006_memories_fts` would otherwise skip the unique index
+silently. With the new code, Kysely instead stops with a missing-migration error. Any database that
+ran either old migration must be rolled back with the old files first:
+
+1. Back up the database.
+2. Check out the old migrations (`git checkout 8f56c33`) and run
+   `mise exec -- bun migrate.ts down` once per old migration applied (0007 first, if it ran, then
+   0006). Check `SELECT name FROM kysely_migration` ends at `0005_memories_trigger_and_cron_log`.
+3. Check out the new code and run `mise exec -- bun migrate.ts`.
 
 ### Database rollback
 
 Git revert leaves SQLite state in place. The old code at `eae320c` or earlier still writes against
-the 0007 schema, but a concurrent identical undated create then fails with a unique-constraint
+the new schema, but a concurrent identical undated create then fails with a unique-constraint
 `db` error instead of being skipped (one row is still kept). To undo a deployed migration:
 
 1. Back up the database (`bun migrate.ts` does this unless `--dev`).
-2. Run `bun migrate.ts down` while the migration file exists and is the latest executed. Each run
-   reverts one migration: 0007 drops its index; 0006 drops the FTS table and triggers.
+2. Run `bun migrate.ts down` while the migration file exists and is the latest executed. It drops
+   the unique index, the FTS triggers and the FTS table in one transaction.
 3. Then revert the code commit (`git revert`, newest first). Never reset or force-push.
