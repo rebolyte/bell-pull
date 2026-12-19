@@ -46,12 +46,11 @@ describe("Weekly Retrospective", () => {
       );
 
       expect(result.isOk()).toBe(true);
-      expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(1);
+      expect(h.mockAnthropic.requests).toHaveLength(1);
 
-      const prompt = (
-        h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] }
-      ).messages[0].content as string;
+      const prompt = h.mockAnthropic.requests[0].messages[0].content;
       expect(prompt).toContain("steps:");
+      expect(h.mockAnthropic.requests[0].output_config).toEqual({ effort: "medium" });
       expect(prompt).toContain("Watched: The Holdovers");
 
       expect(h.mockApi.sent).toEqual([
@@ -84,9 +83,7 @@ describe("Weekly Retrospective", () => {
 
       expect(result.isOk()).toBe(true);
 
-      const prompt = (
-        h.mockAnthropic.streamSpy.mock.calls[0][0] as { messages: { content?: string }[] }
-      ).messages[0].content as string;
+      const prompt = h.mockAnthropic.requests[0].messages[0].content;
       expect(prompt).toContain("No metrics data");
     } finally {
       await h.cleanup();
