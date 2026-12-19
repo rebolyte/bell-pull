@@ -530,13 +530,11 @@ describe("Telegram Message Flow", () => {
 
         await handleMessage(h.createCtx({ text: "What did I say earlier?" }), h.deps);
 
-        const llmMessages =
-          (h.mockAnthropic.streamSpy.mock.calls[0][0] as StreamArgs).messages ?? [];
-        expect(llmMessages).toHaveLength(3);
-        expect(llmMessages[0].role).toBe("user");
-        expect(llmMessages[0].content).toContain("What did I say earlier");
-        expect(llmMessages[1]).toEqual({ role: "assistant", content: "Good day!" });
-        expect(llmMessages[2]).toEqual({ role: "user", content: "TestUser says: Hello there" });
+        expect(argsOf(h, 0).messages).toEqual([
+          { role: "user", content: "TestUser says: Hello there" },
+          { role: "assistant", content: "Good day!" },
+          { role: "user", content: "TestUser says: What did I say earlier?" },
+        ]);
       } finally {
         await h.cleanup();
       }

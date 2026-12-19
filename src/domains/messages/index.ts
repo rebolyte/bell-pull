@@ -35,6 +35,7 @@ const getChatHistory =
         .selectAll()
         .where("chatId", "=", chatId)
         .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
         .limit(limit)
         .execute(),
       dbError("Failed to get chat history"),

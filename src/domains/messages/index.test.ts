@@ -61,6 +61,25 @@ describe("Messages Domain", () => {
       });
     });
 
+    it("keeps the newest rows in insertion order when timestamps tie", async () => {
+      await harness.db
+        .insertInto("messages")
+        .values(
+          ["question", "answer", "follow-up"].map((message) => ({
+            chatId: "123",
+            senderId: "456",
+            senderName: "Jo",
+            message,
+            isBot: message === "answer" ? 1 : 0,
+            createdAt: "2025-01-01 12:00:00",
+          })),
+        )
+        .execute();
+
+      const result = await messagesDomain.getChatHistory({ chatId: "123", limit: 2 });
+      expect(result._unsafeUnwrap().map((m) => m.message)).toEqual(["answer", "follow-up"]);
+    });
+
     it("should return empty array for unknown chat", async () => {
       const result = await messagesDomain.getChatHistory({ chatId: "nonexistent" });
       const history = result._unsafeUnwrap();
