@@ -6,8 +6,14 @@ type MessageResponse = Anthropic.Messages.Message;
 type StreamResponse = { finalMessage: () => Promise<MessageResponse> };
 type ContentBlock = Anthropic.Messages.ContentBlock;
 
+type StreamRequest = Omit<Anthropic.MessageCreateParams, "system" | "tools"> & {
+  system?: string;
+  tools?: Anthropic.Tool[];
+};
+type ScriptedResponse = string | MessageResponse | Error;
+
 export type MockAnthropicOptions = {
-  responses?: Array<string | MessageResponse | Error>;
+  responses?: Array<ScriptedResponse | ((request: StreamRequest) => ScriptedResponse)>;
   failWith?: Error;
 };
 
@@ -71,13 +77,15 @@ export const makeMessageResponse = (
 
 export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
   const responses = opts.responses ?? ["Default mock response"];
-  let callIndex = 0;
+  const requests: StreamRequest[] = [];
 
-  const streamImpl = (_params: unknown): StreamResponse => {
+  const streamImpl = (request: StreamRequest): StreamResponse => {
+    requests.push(request);
     if (opts.failWith) {
       return { finalMessage: () => Promise.reject(opts.failWith) };
     }
-    const next = responses[callIndex++] ?? responses.at(-1)!;
+    const step = responses[requests.length - 1] ?? responses.at(-1)!;
+    const next = typeof step === "function" ? step(request) : step;
     return {
       finalMessage: () =>
         next instanceof Error
@@ -96,7 +104,8 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
       },
     } as unknown as Anthropic,
     streamSpy,
-    getCallCount: () => callIndex,
+    requests,
+    getCallCount: () => requests.length,
   };
 };
 
