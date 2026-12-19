@@ -3,14 +3,13 @@ import type { Plugin } from "../../types/index.ts";
 import { handleMessage, type BotDeps } from "./chat.ts";
 import { configSchema, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, onlyChat, sendAndStoreMessage } from "./lib.ts";
-import { withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
 export { handleMessage, type BotDeps };
 
 export const handleStartCommand = async (
   ctx: CommandContext<Context>,
-  { config, log, messages: messagesDomain, retry = withRetry() }: BotDeps,
+  { config, log, messages: messagesDomain, telegram: { retry } }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
   const welcomeMessage =
@@ -29,7 +28,7 @@ export const handleStartCommand = async (
 
 export const handleHelpCommand = async (
   ctx: CommandContext<Context>,
-  { config, log, messages: messagesDomain, retry = withRetry() }: BotDeps,
+  { config, log, messages: messagesDomain, telegram: { retry } }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
   const helpMessage =
@@ -51,12 +50,11 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   configSchema,
   init: (apps, container) => {
     const bot = container.telegram.makeBot({ config: container.config });
-    const deps: BotDeps = { ...container, retry: container.telegram.retry };
 
     bot.use(onlyChat({ chatId: container.config.TELEGRAM_CHAT_ID, log: container.log }));
-    bot.command("start", (ctx) => handleStartCommand(ctx, deps));
-    bot.command("help", (ctx) => handleHelpCommand(ctx, deps));
-    bot.on("message", (ctx) => handleMessage(ctx, deps));
+    bot.command("start", (ctx) => handleStartCommand(ctx, container));
+    bot.command("help", (ctx) => handleHelpCommand(ctx, container));
+    bot.on("message", (ctx) => handleMessage(ctx, container));
 
     // https://grammy.dev/guide/deployment-types
     apps.public.use(

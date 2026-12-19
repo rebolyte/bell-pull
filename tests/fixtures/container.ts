@@ -66,14 +66,12 @@ export const createTestHarness = async (opts: TestContainerOptions = {}): Promis
     telegram: { makeBot, retry: fastRetry },
   });
 
-  const deps: BotDeps = { ...container, retry: fastRetry };
-
   const cleanup = () => db.destroy();
   return {
     container,
     mockAnthropic,
     mockApi,
-    deps,
+    deps: container,
     createCtx: (ctxOpts) =>
       createMockGrammyContext(mockApi, ctxOpts) as unknown as Filter<Context, "message">,
     cleanup,
