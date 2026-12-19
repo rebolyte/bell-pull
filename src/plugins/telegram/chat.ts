@@ -14,7 +14,7 @@ import {
 } from "../../services/llm.ts";
 import type { Deps } from "../../types/index.ts";
 import { makeFooter } from "./footer.ts";
-import type { ToolContext, Writes } from "./tools/define.ts";
+import type { ToolContext, Changes } from "./tools/define.ts";
 import { definitions, executeTools } from "./tools/index.ts";
 
 export type BotDeps = Deps<
@@ -26,7 +26,7 @@ type ChatTurn = {
   messages: LLMMessageParam[];
   toolContext: ToolContext;
   round: number;
-  writes: Writes;
+  changes: Changes;
 };
 
 type Reply = { content: string; footer?: string };
@@ -113,7 +113,7 @@ async function startTurn(
     messages: messages.mapToLLM(history),
     toolContext: { memory, metrics, log, today: date, pluginConfig: telegram.value ?? undefined },
     round: 0,
-    writes: { changed: 0, failed: 0 },
+    changes: { saved: 0, failed: 0 },
   });
 }
 
@@ -150,21 +150,21 @@ async function askClaude(
   if (turn.round === 0) return err(response.error);
 
   log.error("LLM call failed after tools ran", { error: response.error });
-  return ok({ step: "done", reply: fallback(turn.writes) });
+  return ok({ step: "done", reply: fallback(turn.changes) });
 }
 
 function afterResponse(turn: ChatTurn, response: LLMReply, debug: boolean): State {
   const done = (reply: Reply): State => ({ step: "done", reply });
 
-  if (response.stopReason === "refusal") return done(fallback(turn.writes, REFUSAL_MESSAGE));
-  if (response.stopReason === "max_tokens") return done(fallback(turn.writes));
-  if (!response.toolCalls.length) return done(completedReply(response.text, turn.writes, debug));
-  if (turn.round === MAX_TOOL_ROUNDS) return done(fallback(turn.writes));
+  if (response.stopReason === "refusal") return done(fallback(turn.changes, REFUSAL_MESSAGE));
+  if (response.stopReason === "max_tokens") return done(fallback(turn.changes));
+  if (!response.toolCalls.length) return done(completedReply(response.text, turn.changes, debug));
+  if (turn.round === MAX_TOOL_ROUNDS) return done(fallback(turn.changes));
   return { step: "runTools", turn, response };
 }
 
 async function runTools(turn: ChatTurn, response: LLMReply): Promise<State> {
-  const { blocks, writes } = await executeTools(response.toolCalls, turn.toolContext);
+  const { blocks, changes } = await executeTools(response.toolCalls, turn.toolContext);
   return {
     step: "askClaude",
     turn: {
@@ -175,18 +175,18 @@ async function runTools(turn: ChatTurn, response: LLMReply): Promise<State> {
         { role: "user", content: blocks },
       ],
       round: turn.round + 1,
-      writes: {
-        changed: turn.writes.changed + writes.changed,
-        failed: turn.writes.failed + writes.failed,
+      changes: {
+        saved: turn.changes.saved + changes.saved,
+        failed: turn.changes.failed + changes.failed,
       },
     },
   };
 }
 
-const fallback = (writes: Writes, content = NO_RESPONSE_MESSAGE): Reply => ({
+const fallback = (changes: Changes, content = NO_RESPONSE_MESSAGE): Reply => ({
   content,
-  footer: makeFooter(writes, true),
+  footer: makeFooter(changes, true),
 });
 
-const completedReply = (text: string, writes: Writes, debug: boolean): Reply =>
-  text.trim() ? { content: text, footer: makeFooter(writes, debug) } : fallback(writes);
+const completedReply = (text: string, changes: Changes, debug: boolean): Reply =>
+  text.trim() ? { content: text, footer: makeFooter(changes, debug) } : fallback(changes);

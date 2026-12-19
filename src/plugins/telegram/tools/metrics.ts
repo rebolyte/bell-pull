@@ -68,9 +68,9 @@ export const metricsTools = [
         if (deleted === 1) return `deleted ${metric} ${date}`;
         return `deleted ${metric} ${date} across ${deleted} sources`;
       });
-      const changed = R.sumBy(result.value, (entry) => entry.deleted);
+      const saved = R.sumBy(result.value, (entry) => entry.deleted);
       const failed = result.value.filter((entry) => entry.deleted === 0).length;
-      return report(lines, changed, failed);
+      return report(lines, saved, failed);
     },
   }),
 ];

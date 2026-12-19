@@ -10,8 +10,8 @@ export type ToolContext = Deps<"memory" | "metrics" | "log"> & {
   today: string;
   pluginConfig?: PluginConfig;
 };
-export type Writes = { changed: number; failed: number };
-export type ToolOutput = Writes & { content: string; is_error?: true };
+export type Changes = { saved: number; failed: number };
+export type ToolOutput = Changes & { content: string; is_error?: true };
 
 const REJECTED_KEYWORDS = [
   "minimum",
@@ -66,7 +66,7 @@ export const defineTool = <I>({
 export const failure = (content: string, failed = 0): ToolOutput => ({
   content,
   is_error: true,
-  changed: 0,
+  saved: 0,
   failed,
 });
 
@@ -80,7 +80,7 @@ export const databaseFailure = (
   return failure(`database error, ${message}`, failed);
 };
 
-export const report = (lines: string[], changed: number, failed = 0): ToolOutput => {
+export const report = (lines: string[], saved: number, failed = 0): ToolOutput => {
   const content = lines.join("\n");
-  return failed > 0 && changed === 0 ? failure(content, failed) : { content, changed, failed };
+  return failed > 0 && saved === 0 ? failure(content, failed) : { content, saved, failed };
 };
