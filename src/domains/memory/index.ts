@@ -1,21 +1,15 @@
 import { DateTime } from "luxon";
 import * as R from "remeda";
-import { ok, okAsync, Result, ResultAsync } from "neverthrow";
+import { okAsync, Result, ResultAsync } from "neverthrow";
 import { sql } from "kysely";
 import {
   type CategorizedMemories,
-  CreateMemoriesSchema,
-  DeleteMemoriesSchema,
-  EditMemoriesSchema,
-  type LLMCreateMemory,
-  type LLMEditMemory,
   type NewMemory,
   type Memory,
   parseMemory,
   toInsert,
 } from "./schema.ts";
 import { toFtsQuery } from "./fts.ts";
-import { extractTag } from "../../utils/string.ts";
 import { type AppError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
@@ -310,114 +304,6 @@ const deleteMemories =
       return rows.map((row) => row.id);
     });
 
-export type MemoryMessageAnalysis = {
-  memories: LLMCreateMemory[];
-  editMemories: LLMEditMemory[];
-  deleteMemories: string[];
-};
-
-export const MEMORY_TAGS = ["createMemories", "editMemories", "deleteMemories"] as const;
-
-const extractMemories = (messageText: string): Result<MemoryMessageAnalysis, never> => {
-  const createJSON = extractTag("createMemories")(messageText ?? "");
-  const editJSON = extractTag("editMemories")(messageText ?? "");
-  const deleteJSON = extractTag("deleteMemories")(messageText ?? "");
-
-  const toCreate = createJSON ? CreateMemoriesSchema.safeParse(createJSON) : null;
-  const toEdit = editJSON ? EditMemoriesSchema.safeParse(editJSON) : null;
-  const toDelete = deleteJSON ? DeleteMemoriesSchema.safeParse(deleteJSON) : null;
-
-  return ok({
-    memories: toCreate?.success ? toCreate.data : [],
-    editMemories: toEdit?.success ? toEdit.data : [],
-    deleteMemories: toDelete?.success ? toDelete.data : [],
-  });
-};
-
-const updateMemories =
-  ({ db, log }: MemoryDeps) =>
-  (analysis: MemoryMessageAnalysis, pluginConfig?: PluginConfig): ResultAsync<void, AppError> =>
-    ResultAsync.fromPromise(
-      (async () => {
-        const toRow = (m: LLMCreateMemory) => ({
-          date: m.date ?? null,
-          text: m.text,
-          source: pluginConfig?.pluginName ?? null,
-          sourcePluginId: pluginConfig?.id ?? null,
-          tags: m.tags ? JSON.stringify(m.tags) : null,
-          externalId: m.externalId ?? null,
-          original: m.original ?? null,
-        });
-
-        const [withExtId, withoutExtId] = R.partition(analysis.memories, (m) => !!m.externalId);
-
-        if (!R.isEmpty(withExtId)) {
-          await db
-            .insertInto("memories")
-            .values(withExtId.map(toRow))
-            .onConflict((oc) =>
-              oc
-                .columns(["source", "externalId"])
-                .where("externalId", "is not", null)
-                .doUpdateSet({
-                  date: sql`excluded.date`,
-                  text: sql`excluded.text`,
-                  tags: sql`excluded.tags`,
-                  original: sql`excluded.original`,
-                }),
-            )
-            .execute();
-        }
-
-        if (!R.isEmpty(withoutExtId)) {
-          await db
-            .insertInto("memories")
-            .values(withoutExtId.map(toRow))
-            // NOTE: to avoid duplicates, this will silently ignore conflicts
-            .onConflict((oc) => oc.doNothing())
-            .execute();
-        }
-
-        if (!R.isEmpty(analysis.memories)) {
-          log.info(`Upserted ${analysis.memories.length} memories`, {
-            memories: analysis.memories,
-          });
-        }
-
-        for (const memory of analysis.editMemories) {
-          const id = parseInt(memory.id, 10);
-          if (isNaN(id)) {
-            continue;
-          }
-
-          let query = db.updateTable("memories").where("id", "=", id);
-          if (memory.text !== undefined) {
-            query = query.set("text", memory.text);
-          }
-          if (memory.date !== undefined) {
-            query = query.set("date", memory.date);
-          }
-          await query.execute();
-        }
-        if (!R.isEmpty(analysis.editMemories)) {
-          log.info(`Edited ${analysis.editMemories.length} memories`, {
-            editMemories: analysis.editMemories,
-          });
-        }
-
-        if (!R.isEmpty(analysis.deleteMemories)) {
-          const ids = analysis.deleteMemories
-            .map((id) => parseInt(id, 10))
-            .filter((id) => !isNaN(id));
-          if (!R.isEmpty(ids)) {
-            await db.deleteFrom("memories").where("id", "in", ids).execute();
-            log.info(`Deleted ${ids.length} memories`, { ids });
-          }
-        }
-      })(),
-      dbError("Failed to update memories"),
-    );
-
 const removeStaleMemories =
   ({ db, log }: MemoryDeps) =>
   (
@@ -456,7 +342,6 @@ export const makeMemoryDomain = (deps: MemoryDeps) => {
     createMemories,
     editMemory,
     deleteMemories,
-    updateMemories,
     removeStaleMemories,
   });
   const reads = bindDeps(deps, {
@@ -468,11 +353,9 @@ export const makeMemoryDomain = (deps: MemoryDeps) => {
     ...reads,
     getPromptMemories: getPromptMemories({ ...deps, getAllMemories: reads.getAllMemories }),
     ...writes,
-    extractMemories,
     formatMemoriesForPrompt,
     formatCategorizedMemoriesForPrompt,
   };
 };
 
-export { extractMemories };
 export type MemoryDomain = ReturnType<typeof makeMemoryDomain>;

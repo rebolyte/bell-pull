@@ -85,6 +85,7 @@ export const sendAndStoreMessage = ({
   messagesDomain,
   config,
   retry = withRetry(),
+  footer,
 }: {
   msgCtx: Pick<MessageContext, "api" | "chatId">;
   content: string;
@@ -93,6 +94,7 @@ export const sendAndStoreMessage = ({
   messagesDomain: MessagesDomain;
   config?: AppConfig;
   retry?: RetryFn;
+  footer?: string;
 }): ResultAsync<string[], AppError> => {
   // Telegram has a 4096 character limit per message, so we might need to split it
   const MAX_LENGTH = 4000;
@@ -103,8 +105,10 @@ export const sendAndStoreMessage = ({
     chunks.reduce(async (prevP, chunk, index) => {
       await prevP;
 
+      const text = footer && index === chunks.length - 1 ? `${chunk}\n\n_${footer}_` : chunk;
+
       const msgResult = await ResultAsync.fromPromise(
-        retry(() => msgCtx.api.sendMessage(msgCtx.chatId, chunk, { parse_mode: "Markdown" })),
+        retry(() => msgCtx.api.sendMessage(msgCtx.chatId, text, { parse_mode: "Markdown" })),
         telegramError("Failed to send message chunk"),
       );
 
