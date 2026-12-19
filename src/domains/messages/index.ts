@@ -35,6 +35,7 @@ const getChatHistory =
         .selectAll()
         .where("chatId", "=", chatId)
         .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
         .limit(limit)
         .execute(),
       dbError("Failed to get chat history"),
@@ -49,11 +50,14 @@ const mapToLLM = (
       ? { role: "assistant" as const, content: msg.message }
       : { role: "user" as const, content: `${msg.senderName} says: ${msg.message}` },
   );
+  const withHead: LLMMessageParam[] =
+    mapped.at(0)?.role === "assistant"
+      ? [{ role: "user", content: "[Conversation continues]" }, ...mapped]
+      : mapped;
   // ensure final message isn't used to constrain/prefill model response
-  if (ensureUser && mapped.at(-1)?.role === "assistant") {
-    mapped.push({ role: "user", content: "[Please continue]" });
-  }
-  return mapped;
+  return ensureUser && withHead.at(-1)?.role === "assistant"
+    ? [...withHead, { role: "user", content: "[Please continue]" }]
+    : withHead;
 };
 
 export const makeMessagesDomain = (deps: MessagesDeps) => ({
