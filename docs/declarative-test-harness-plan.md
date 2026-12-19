@@ -1,7 +1,8 @@
 # Integration tests
 
-Status: built (harness in `tests/harness/`). Telegram flow tests and dashboard settings tests use it;
-`llm.test.ts` and the domain tests stay direct.
+Status: built (harness in `tests/harness/`). `telegram-chat.test.ts`, `telegram-flow.test.ts`,
+dashboard settings tests and the briefing job test use it. `llm.test.ts` and the domain tests stay
+direct.
 
 ## Goal
 
