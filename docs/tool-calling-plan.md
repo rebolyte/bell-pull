@@ -7,7 +7,8 @@ including the teddygram comparison and the rejected options, is at commit `025d4
 ## Protocol
 
 `handleMessage` stores the user message, loads memories, ordered history and top metrics, then runs
-`answer` (`src/plugins/telegram/chat.ts`). Only the completed reply or a fallback reaches Telegram
+`answer` (`src/plugins/telegram/chat.ts`), a loop over three states: `askClaude`, `runTools` and
+`done`. Only the completed reply or a fallback reaches Telegram
 and history.
 
 - One request per round: `llm.generate` with the same system prompt and six strict tool definitions
