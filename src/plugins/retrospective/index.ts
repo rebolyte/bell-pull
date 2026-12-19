@@ -76,11 +76,7 @@ export const sendWeeklyRetrospective = (
       log.info`[${NAME}] Generated weekly retrospective`;
 
       return memory
-        .updateMemories({
-          memories: [{ date: to, text: `Weekly review: ${content.slice(0, 200)}...` }],
-          editMemories: [],
-          deleteMemories: [],
-        })
+        .createMemories([{ date: to, text: `Weekly review: ${content.slice(0, 200)}...` }])
         .andThen(() =>
           sendAndStoreMessage({
             msgCtx: { api: bot.api, chatId: finalChatId },

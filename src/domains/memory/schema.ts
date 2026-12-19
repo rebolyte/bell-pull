@@ -62,6 +62,7 @@ export type CategorizedMemories = {
 export type CreateMemoryInput = z.input<typeof CreateMemoryInputSchema>;
 export type LLMCreateMemory = z.infer<typeof LLMCreateMemorySchema>;
 export type LLMEditMemory = z.infer<typeof LLMEditMemorySchema>;
+export type NewMemory = Omit<CreateMemoryInput, "source" | "sourcePluginId">;
 
 export const parseMemory = parseToResult(MemorySchema);
 export const parseMemoryInput = parseToResult(CreateMemoryInputSchema);

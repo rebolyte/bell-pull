@@ -148,14 +148,7 @@ export const myPlugin: Plugin<MyConfig> = {
               .andThen((items) =>
                 ResultAsync.combine(
                   items.map((item) =>
-                    memory.updateMemories(
-                      {
-                        memories: [{ date: item.date, text: item.text }],
-                        editMemories: [],
-                        deleteMemories: [],
-                      },
-                      pluginConfig,
-                    ),
+                    memory.createMemories([{ date: item.date, text: item.text }], pluginConfig),
                   ),
                 ).map(() => ({ synced: items.length })),
               );
@@ -320,11 +313,7 @@ export const ingestPlugin: Plugin<IngestConfig> = {
           const text = formatData(data);
 
           return memory
-            .updateMemories({
-              memories: [{ date, text }],
-              editMemories: [],
-              deleteMemories: [],
-            }, pluginConfig)
+            .createMemories([{ date, text }], pluginConfig)
             .map(() => ({ date, text }));
         })
         .match(
@@ -373,7 +362,7 @@ export const plugins: Plugin<any>[] = [
 1. **Always use neverthrow chains** - No throwing errors, use `errAsync`/`okAsync` and `.andThen()`. The returned ok/err Result will be logged.
 2. **Use Luxon for dates** - `DateTime.now()`, `DateTime.fromISO()`, `.plus()`, `.minus()`
 3. **Config via plugins domain** - `container.plugins.getConfig<T>(NAME)`
-4. **Store via memory domain** - `container.memory.updateMemories({ memories, editMemories, deleteMemories }, pluginConfig)`
+4. **Store via memory domain** - `container.memory.createMemories(memories, pluginConfig)`
 5. **Status codes in errors** - `appError("type", "message", statusCode)` for HTTP responses
 6. **Cron as function** - `cronJobs: (config) => [...]` to use config values in schedule
 7. **Cron field naming** - Schedule keys: `"${jobName}-schedule"`, enabled stored as `"${jobName}-enabled"`

@@ -23,4 +23,4 @@ export type { ErrorType } from "./errors.ts";
 
 // domain types used in plugin signatures
 export type { PluginConfig } from "./domains/plugins/index.ts";
-export type { MemoryMessageAnalysis } from "./domains/memory/index.ts";
+export type { NewMemory, NewMemory as LLMCreateMemory } from "./domains/memory/schema.ts";

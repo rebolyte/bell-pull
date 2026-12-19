@@ -138,19 +138,15 @@ export const googleCalendarPlugin: Plugin<GoogleCalendarConfig, PluginDeps> = {
                     const timeStr = event.start.includes("T")
                       ? `${start.toFormat("h:mm a")} - ${end.toFormat("h:mm a")}`
                       : "all day";
-                    return memory.updateMemories(
-                      {
-                        memories: [
-                          {
-                            date: start.toFormat("yyyy-MM-dd"),
-                            text: `Calendar: ${event.summary} (${timeStr})`,
-                            externalId: event.id || null,
-                            original: JSON.stringify(event._raw),
-                          },
-                        ],
-                        editMemories: [],
-                        deleteMemories: [],
-                      },
+                    return memory.createMemories(
+                      [
+                        {
+                          date: start.toFormat("yyyy-MM-dd"),
+                          text: `Calendar: ${event.summary} (${timeStr})`,
+                          externalId: event.id || null,
+                          original: JSON.stringify(event._raw),
+                        },
+                      ],
                       pluginConfig,
                     );
                   }),

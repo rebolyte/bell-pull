@@ -158,18 +158,14 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
           const metricEntries = toMetricEntries(payload.data, sleep, date, pluginConfig.id);
 
           return memory
-            .updateMemories(
-              {
-                memories: [
-                  {
-                    date,
-                    text: summary,
-                    original: JSON.stringify(payload.data),
-                  },
-                ],
-                editMemories: [],
-                deleteMemories: [],
-              },
+            .createMemories(
+              [
+                {
+                  date,
+                  text: summary,
+                  original: JSON.stringify(payload.data),
+                },
+              ],
               pluginConfig,
             )
             .andThen(() => metrics.record(metricEntries))

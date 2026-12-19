@@ -44,6 +44,8 @@ export const LLMDeleteMetricSchema = z.object({
 export type LLMMetricEntry = z.infer<typeof LLMMetricEntrySchema>;
 export type LLMDeleteMetric = z.infer<typeof LLMDeleteMetricSchema>;
 
+export type MetricKey = Pick<MetricEntry, "metric" | "date">;
+
 export type PeriodStats = {
   avg: number;
   total: number;
