@@ -94,7 +94,6 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
     };
   };
 
-  // Wrap in spy to track calls
   return {
     client: {
       messages: {

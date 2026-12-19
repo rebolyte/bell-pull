@@ -34,12 +34,9 @@ const send = async (chatId: number, text: string) => {
 };
 
 describe("onlyChat", () => {
-  it("lets the configured chat through", async () => {
+  it("serves only the configured chat, for messages and commands alike", async () => {
     expect((await send(123, "hi")).onMessage).toHaveBeenCalledTimes(1);
     expect((await send(123, "/start")).onStart).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores other chats, commands included", async () => {
     expect((await send(999, "hi")).onMessage).not.toHaveBeenCalled();
     expect((await send(999, "/start")).onStart).not.toHaveBeenCalled();
   });
