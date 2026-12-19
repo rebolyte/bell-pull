@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { SENDER, startApp, STRANGER_CHAT } from "../../../tests/harness/index.ts";
-import { DEFAULT_APOLOGY, DEFAULT_INTAKE_PROMPT } from "./prompt.ts";
+import { DEFAULT_APOLOGY } from "./prompt.ts";
 
 const apology = (reason: string) => `${DEFAULT_APOLOGY} ${reason}`;
 
@@ -23,15 +23,6 @@ describe("Telegram chat", () => {
       "user: Call me Jim",
       "bot: Very well, Jim.",
     ]);
-  });
-
-  it("retries delivery", async () => {
-    await using app = await startApp({ failSends: 1, claude: ["Noted."] });
-
-    await app.send("Hello");
-
-    expect(app.telegram.attempts).toBe(2);
-    expect(app.telegram.sent).toEqual(["Noted."]);
   });
 
   it("sends an apology when the LLM or the database fails", async () => {
@@ -70,19 +61,5 @@ describe("Telegram chat", () => {
     expect(app.telegram.sent).toEqual([misunderstood]);
     expect(app.requests).toEqual([]);
     expect(await app.chat()).toEqual([`bot: ${misunderstood}`]);
-  });
-
-  it("adds the intake prompt only while fewer than 25 memories exist", async () => {
-    await using empty = await startApp({ claude: ["Hello!"] });
-    await empty.send("Hi");
-    expect(empty.requests[0].system).toContain(DEFAULT_INTAKE_PROMPT);
-
-    await using full = await startApp({
-      memories: Array.from({ length: 25 }, (_, i) => ({ text: `Memory ${i}`, date: null })),
-      claude: ["Hello!"],
-    });
-    await full.send("Hi");
-    expect(full.requests[0].system).toContain("Memory 24");
-    expect(full.requests[0].system).not.toContain(DEFAULT_INTAKE_PROMPT);
   });
 });

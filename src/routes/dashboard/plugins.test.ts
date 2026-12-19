@@ -14,28 +14,32 @@ describe("plugin settings page", () => {
     expect(await app.settings("openweather")).toMatchObject({ ...stored, location: "Rome" });
   });
 
-  it("keeps blank text fields", async () => {
+  it("keeps blank number and text fields and rejects invalid values without saving them", async () => {
     await using app = await startApp({
-      settings: { telegram: { backstory: "A butler.", apology: "So sorry." } },
+      settings: { telegram: { memoryDaysBack: 3, apology: "So sorry." } },
     });
 
-    expect(await app.dashboard.save("telegram", { backstory: "", apology: "" })).toBe("saved");
+    await app.dashboard.save("telegram", { memoryDaysBack: "", apology: "" });
     expect(await app.settings("telegram")).toMatchObject({
-      backstory: "A butler.",
+      memoryDaysBack: 3,
       apology: "So sorry.",
     });
+
+    expect(await app.dashboard.save("telegram", { memoryDaysBack: -1 })).toBe("error");
+    expect(await app.settings("telegram")).toMatchObject({ memoryDaysBack: 3 });
   });
 
   it("saves the whole form and schedules nothing when crons are off", async () => {
     await using app = await startApp({
-      settings: { telegram: { backstory: "A butler.", apology: "So sorry." } },
+      settings: { telegram: { memoryInlineThreshold: 1, apology: "So sorry." } },
     });
 
-    expect(await app.dashboard.save("telegram", { apology: "Pardon." })).toBe("saved");
+    expect(await app.dashboard.save("telegram", { memoryDaysBack: 3 })).toBe("saved");
 
     expect(await app.settings("telegram")).toMatchObject({
-      backstory: "A butler.",
-      apology: "Pardon.",
+      memoryDaysBack: 3,
+      memoryInlineThreshold: 1,
+      apology: "So sorry.",
       "telegram-send-daily-briefing-enabled": true,
     });
     expect([...cron.getTasks().values()].map((t) => t.name)).not.toContain(
@@ -54,13 +58,17 @@ describe("plugin settings page", () => {
   });
 
   it("changes what the next chat turn sees", async () => {
-    await using app = await startApp({ claude: ["Hello.", "Again."] });
+    await using app = await startApp({
+      memories: [{ text: "Lunch" }],
+      claude: ["Hello.", "Again."],
+    });
     await app.send("Hi");
-    expect(app.requests[0].system).not.toContain("Speak like a pirate.");
+    expect(app.requests[0].system).toContain("Lunch");
 
-    await app.dashboard.save("telegram", { backstory: "Speak like a pirate." });
+    await app.dashboard.save("telegram", { memoryInlineThreshold: 0, memoryRecentUndated: 0 });
     await app.send("Hi again");
 
-    expect(app.requests[1].system).toContain("Speak like a pirate.");
+    expect(app.requests[1].system).not.toContain("Lunch");
+    expect(app.requests[1].system).toContain("Stored but not listed here: 1");
   });
 });
