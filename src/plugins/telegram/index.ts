@@ -12,7 +12,7 @@ import { MEMORY_TAGS } from "../../domains/memory/index.ts";
 import { METRIC_TAGS } from "../../domains/metrics/index.ts";
 import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
 import { configSchema, resolvePrompts, type TelegramConfig } from "./schema.ts";
-import { extractContext, handleBotError, makeBot, sendAndStoreMessage } from "./lib.ts";
+import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
 import { stripTags } from "../../utils/string.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
@@ -41,10 +41,7 @@ export const handleStartCommand = async (
     retry,
   });
 
-  result.match(
-    () => {},
-    (error) => handleBotError(error, msgCtx, messagesDomain, log, retry),
-  );
+  if (result.isErr()) await handleBotError(result.error, msgCtx, messagesDomain, log, retry);
 };
 
 export const handleHelpCommand = async (
@@ -63,10 +60,7 @@ export const handleHelpCommand = async (
     retry,
   });
 
-  result.match(
-    () => {},
-    (error) => handleBotError(error, msgCtx, messagesDomain, log, retry),
-  );
+  if (result.isErr()) await handleBotError(result.error, msgCtx, messagesDomain, log, retry);
 };
 
 export const handleMessage = async (
@@ -161,10 +155,7 @@ export const handleMessage = async (
       sendAndStoreMessage({ msgCtx, content: response, messagesDomain, config, retry }),
     );
 
-  result.match(
-    () => {},
-    (error) => handleBotError(error, msgCtx, messagesDomain, log, retry),
-  );
+  if (result.isErr()) await handleBotError(result.error, msgCtx, messagesDomain, log, retry);
 };
 
 export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
@@ -173,12 +164,16 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   init: (apps, container) => {
     const bot = makeBot({ config: container.config });
 
+    bot.use(onlyChat({ chatId: container.config.TELEGRAM_CHAT_ID, log: container.log }));
     bot.command("start", (ctx) => handleStartCommand(ctx, container));
     bot.command("help", (ctx) => handleHelpCommand(ctx, container));
     bot.on("message", (ctx) => handleMessage(ctx, container));
 
     // https://grammy.dev/guide/deployment-types
-    apps.public.use("/webhook/telegram", telegramWebhookCallback(bot, "hono"));
+    apps.public.use(
+      "/webhook/telegram",
+      telegramWebhookCallback(bot, "hono", { onTimeout: "return" }),
+    );
   },
   cronJobs: (config) => [
     {

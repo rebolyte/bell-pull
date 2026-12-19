@@ -1,7 +1,14 @@
 import { ResultAsync } from "neverthrow";
-import { type Api, Bot, type CommandContext, type Context, type Filter } from "grammy";
+import {
+  type Api,
+  Bot,
+  type CommandContext,
+  type Context,
+  type Filter,
+  type NextFunction,
+} from "grammy";
 import type { MessagesDomain } from "../../domains/messages/index.ts";
-import { AppError, appError, telegramError, toAppError } from "../../errors.ts";
+import { AppError, appError, telegramError } from "../../errors.ts";
 import { chunkByLines } from "../../utils/string.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { AppConfig } from "../../services/config.ts";
@@ -13,6 +20,13 @@ export const BOT_SENDER_ID = "MechMaidBot";
 export const BOT_SENDER_NAME = "Noelle";
 
 export const makeBot = ({ config }: { config: AppConfig }) => new Bot(config.TELEGRAM_BOT_TOKEN);
+
+export const onlyChat =
+  ({ chatId, log }: { chatId: string; log: Logger }) =>
+  async (ctx: Pick<Context, "chat">, next: NextFunction): Promise<void> => {
+    if (ctx.chat?.id.toString() === chatId) return next();
+    log.warn`ignored update from chat ${ctx.chat?.id}`;
+  };
 
 export type MessageContext = {
   api: Api;
@@ -52,12 +66,15 @@ export const handleBotError = (
     .with("unexpected", () => "Something quite unexpected has occurred.")
     .exhaustive();
 
-  sendAndStoreMessage({
+  return sendAndStoreMessage({
     msgCtx,
     content: `${DEFAULT_APOLOGY} ${errorMessage}`,
     messagesDomain,
     retry,
-  }).match(() => {}, toAppError("unexpected", "Critical: Failed to send error message to user"));
+  }).match(
+    () => {},
+    (error) => log.error("Critical: Failed to send error message to user", { error }),
+  );
 };
 
 export const sendAndStoreMessage = ({

@@ -174,10 +174,9 @@ describe("Telegram Message Flow", () => {
 
         const llmMessages = h.mockAnthropic.requests[0].messages ?? [];
         expect(llmMessages).toHaveLength(3);
-        expect(llmMessages[0].role).toBe("user");
-        expect(llmMessages[0].content).toContain("What did I say earlier");
+        expect(llmMessages[0]).toEqual({ role: "user", content: "TestUser says: Hello there" });
         expect(llmMessages[1]).toEqual({ role: "assistant", content: "Good day!" });
-        expect(llmMessages[2]).toEqual({ role: "user", content: "TestUser says: Hello there" });
+        expect(llmMessages[2].content).toContain("What did I say earlier");
       } finally {
         await h.cleanup();
       }
