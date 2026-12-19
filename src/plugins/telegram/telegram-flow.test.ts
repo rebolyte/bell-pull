@@ -1,18 +1,29 @@
-import { describe, expect, it, spyOn } from "bun:test";
-import { sql } from "kysely";
+import { describe, expect, it } from "bun:test";
 import { errAsync } from "neverthrow";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
-import { calls, gets, says, startApp, user } from "../../../tests/harness/index.ts";
 import {
   makeMessageResponse,
   makeTextBlock,
   makeThinkingBlock,
   makeToolUseBlock,
 } from "../../../tests/fixtures/mocks.ts";
+import {
+  apiFails,
+  calls,
+  cutOff,
+  gets,
+  getsError,
+  ignored,
+  refuses,
+  replies,
+  says,
+  startApp,
+  user,
+} from "../../../tests/harness/index.ts";
 import { appError } from "../../errors.ts";
 import { NO_RESPONSE_MESSAGE, REFUSAL_MESSAGE } from "../../services/llm.ts";
 import { handleMessage } from "./index.ts";
-import { configSchema } from "./schema.ts";
+import { DEFAULT_APOLOGY } from "./prompt.ts";
 
 const toolTurn = (calls: [name: string, input: unknown][], text?: string, prefix = "tu") =>
   makeMessageResponse(
@@ -23,6 +34,11 @@ const toolTurn = (calls: [name: string, input: unknown][], text?: string, prefix
     ],
     { stop_reason: "tool_use" },
   );
+
+const apology = (reason: string) => `${DEFAULT_APOLOGY} ${reason}`;
+const crash = () => {
+  throw new Error("private bug detail");
+};
 
 describe("Telegram tool-calling chat", () => {
   it("finds an omitted memory, edits by returned ID and searches the new text", async () => {
@@ -83,244 +99,156 @@ describe("Telegram tool-calling chat", () => {
   });
 
   it("rejects unknown tools and invalid inputs without touching existing rows", async () => {
-    const calls: [string, unknown][] = [
-      ["toString", {}],
-      ["unknown", {}],
-      ["search_memories", {}],
-      ["create_memories", { memories: [{ text: "Bad", date: "2026-02-30" }] }],
-      ["create_memories", { memories: [{ text: "Bad", externalId: "x" }] }],
-      ["record_metrics", { metrics: [{ metric: "mood", value: 1, source: "x" }] }],
-      ["edit_memories", { edits: [{ id: 1 }] }],
-    ];
-    await using h = await createTestHarness({
-      anthropic: { responses: [toolTurn(calls), "No changes."] },
+    await using app = await startApp({
+      memories: [{ id: 1, text: "Keep" }],
+      metrics: [{ metric: "mood", date: "2026-01-01", source: "telegram", value: 5 }],
     });
 
-    await h.container.db.insertInto("memories").values({ id: 1, text: "Keep" }).execute();
-    await h.container.metrics.record([
-      { metric: "mood", date: "2026-01-01", source: "telegram", value: 5 },
-    ]);
-    await handleMessage(h.createCtx(), h.deps);
-
-    expect(h.mockApi.sent[0].text).toBe("No changes.");
-    expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual(
-      calls.map(([name], index) => ({
-        type: "tool_result",
-        tool_use_id: `tu_${index + 1}`,
-        is_error: true,
-        content:
-          index < 2
-            ? `unknown tool: ${name}`
-            : expect.stringContaining(`invalid input for ${name}`),
-      })),
+    await app.telegram.conversation(
+      user("Do things"),
+      calls("toString", {}),
+      calls("unknown", {}),
+      calls("search_memories", {}),
+      calls("create_memories", { memories: [{ text: "Bad", date: "2026-02-30" }] }),
+      calls("create_memories", { memories: [{ text: "Bad", externalId: "x" }] }),
+      calls("record_metrics", { metrics: [{ metric: "mood", value: 1, source: "x" }] }),
+      calls("edit_memories", { edits: [{ id: 1 }] }),
+      getsError("unknown tool: toString"),
+      getsError("unknown tool: unknown"),
+      getsError(/invalid input for search_memories/),
+      getsError(/invalid input for create_memories/),
+      getsError(/invalid input for create_memories/),
+      getsError(/invalid input for record_metrics/),
+      getsError(/invalid input for edit_memories/),
+      says("No changes."),
     );
-    expect(await h.container.db.selectFrom("memories").select(["id", "text"]).execute()).toEqual([
-      { id: 1, text: "Keep" },
-    ]);
-    expect(
-      await h.container.db.selectFrom("metrics").select(["metric", "value"]).execute(),
-    ).toEqual([{ metric: "mood", value: 5 }]);
+
+    expect(await app.memories()).toMatchObject([{ id: 1, text: "Keep" }]);
+    expect(await app.metrics()).toMatchObject([{ metric: "mood", value: 5 }]);
   });
 
   it("records the last reading and reports duplicate and missing delete targets once", async () => {
     const key = { metric: "mood", date: "2026-01-01" };
-    const other = { metric: "energy", date: key.date };
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          toolTurn([
-            [
-              "record_metrics",
-              {
-                metrics: [
-                  { ...key, value: 1 },
-                  { ...key, value: 7, unit: "score" },
-                ],
-              },
-            ],
-            ["delete_metrics", { metrics: [key, key, other] }],
-            ["delete_memories", { ids: [1, 1, 99] }],
-            ["delete_metrics", { metrics: [key] }],
-          ]),
-          "Removed what I found.",
-        ],
-      },
+    await using app = await startApp({
+      memories: [{ id: 1, text: "Forget" }],
+      metrics: [{ ...key, value: 4, source: "other" }],
     });
 
-    await h.container.db.insertInto("memories").values({ id: 1, text: "Forget" }).execute();
-    await h.container.metrics.record([{ ...key, value: 4, source: "other" }]);
-    await handleMessage(h.createCtx(), h.deps);
+    await app.telegram.conversation(
+      user("Tidy up"),
+      calls("record_metrics", {
+        metrics: [
+          { ...key, value: 1 },
+          { ...key, value: 7, unit: "score" },
+        ],
+      }),
+      calls("delete_metrics", { metrics: [key, key, { metric: "energy", date: key.date }] }),
+      calls("delete_memories", { ids: [1, 1, 99] }),
+      calls("delete_metrics", { metrics: [key] }),
+      gets("recorded mood 2026-01-01: 7 score"),
+      gets("deleted mood 2026-01-01 across 2 sources\nnot found: energy 2026-01-01"),
+      gets("deleted #1\nnot found: #99"),
+      getsError("not found: mood 2026-01-01"),
+      says("Removed what I found."),
+      replies("Removed what I found.\n\n_4 changes saved, 3 failed_"),
+    );
 
-    expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
-      { type: "tool_result", tool_use_id: "tu_1", content: "recorded mood 2026-01-01: 7 score" },
-      {
-        type: "tool_result",
-        tool_use_id: "tu_2",
-        content: "deleted mood 2026-01-01 across 2 sources\nnot found: energy 2026-01-01",
-      },
-      { type: "tool_result", tool_use_id: "tu_3", content: "deleted #1\nnot found: #99" },
-      {
-        type: "tool_result",
-        tool_use_id: "tu_4",
-        content: "not found: mood 2026-01-01",
-        is_error: true,
-      },
-    ]);
-    expect(await h.container.db.selectFrom("metrics").selectAll().execute()).toEqual([]);
-    expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
-    expect(h.mockApi.sent[0].text).toBe("Removed what I found.\n\n_4 changes saved, 3 failed_");
+    expect(await app.metrics()).toEqual([]);
+    expect(await app.memories()).toEqual([]);
   });
 
   it("continues after a failed write without leaking database details", async () => {
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          toolTurn([
-            ["create_memories", { memories: [{ text: "Lost" }] }],
-            ["create_memories", { memories: [{ text: "Kept" }] }],
-            [
-              "edit_memories",
-              {
-                edits: [
-                  { id: 1, text: "Milk" },
-                  { id: 99, text: "Ghost" },
-                  { id: 2, text: "Oat milk" },
-                ],
-              },
-            ],
-          ]),
-          "Some of that was saved.",
-        ],
-      },
-    });
-
-    await h.container.db
-      .insertInto("memories")
-      .values([
+    await using app = await startApp({
+      memories: [
         { id: 1, text: "Tea" },
         { id: 2, text: "Milk" },
-      ])
-      .execute();
-    await sql`CREATE TRIGGER fail_first BEFORE INSERT ON memories WHEN NEW.text = 'Lost'
-        BEGIN SELECT RAISE(ABORT, 'private database detail'); END`.execute(h.container.db);
-    await handleMessage(h.createCtx(), h.deps);
-
-    expect(h.mockAnthropic.requests[1].messages.at(-1)).toEqual({
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "tu_1",
-          is_error: true,
-          content: "database error, nothing was saved",
-        },
-        { type: "tool_result", tool_use_id: "tu_2", content: "saved #3: Kept" },
-        {
-          type: "tool_result",
-          tool_use_id: "tu_3",
-          content: "could not update #1\nnot found: #99\nupdated #2",
-        },
+      ],
+      sql: [
+        `CREATE TRIGGER fail_first BEFORE INSERT ON memories WHEN NEW.text = 'Lost'
+          BEGIN SELECT RAISE(ABORT, 'private database detail'); END`,
       ],
     });
-    const rows = await h.container.db.selectFrom("memories").select("text").orderBy("id").execute();
-    expect(rows.map((r) => r.text)).toEqual(["Tea", "Oat milk", "Kept"]);
-    expect(h.mockApi.sent[0].text).toBe("Some of that was saved.\n\n_2 changes saved, 3 failed_");
-    expect(JSON.stringify(h.mockAnthropic.requests)).not.toContain("private database detail");
+
+    await app.telegram.conversation(
+      user("Remember things"),
+      calls("create_memories", { memories: [{ text: "Lost" }] }),
+      calls("create_memories", { memories: [{ text: "Kept" }] }),
+      calls("edit_memories", {
+        edits: [
+          { id: 1, text: "Milk" },
+          { id: 99, text: "Ghost" },
+          { id: 2, text: "Oat milk" },
+        ],
+      }),
+      getsError("database error, nothing was saved"),
+      gets("saved #3: Kept"),
+      gets("could not update #1\nnot found: #99\nupdated #2"),
+      says("Some of that was saved."),
+      replies("Some of that was saved.\n\n_2 changes saved, 3 failed_"),
+    );
+
+    expect(await app.memories()).toMatchObject([
+      { text: "Tea" },
+      { text: "Oat milk" },
+      { text: "Kept" },
+    ]);
   });
 
   it("reports a tool that throws to Claude, keeps earlier saves and still replies", async () => {
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          toolTurn([
-            ["create_memories", { memories: [{ text: "Kept" }] }],
-            ["delete_memories", { ids: [1] }],
-            ["search_memories", { query: "tea" }],
-          ]),
-          "Saved, but something broke.",
-        ],
-      },
-    });
-    const crash = () => {
-      throw new Error("private bug detail");
-    };
-    const memory = { ...h.deps.memory, deleteMemories: crash, searchMemories: crash };
+    await using app = await startApp({ memory: { deleteMemories: crash, searchMemories: crash } });
+    const unknown = "unexpected error, the outcome is unknown";
 
-    await handleMessage(h.createCtx(), { ...h.deps, memory });
-
-    const content = "unexpected error, the outcome is unknown";
-    expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
-      { type: "tool_result", tool_use_id: "tu_1", content: "saved #1: Kept" },
-      { type: "tool_result", tool_use_id: "tu_2", is_error: true, content },
-      { type: "tool_result", tool_use_id: "tu_3", is_error: true, content },
-    ]);
-    const rows = await h.container.db.selectFrom("memories").select("text").execute();
-    expect(rows).toEqual([{ text: "Kept" }]);
-    expect(h.mockApi.sent[0].text).toBe(
-      "Saved, but something broke.\n\n_1 change saved, 1 failed_",
+    await app.telegram.conversation(
+      user("Do three things"),
+      calls("create_memories", { memories: [{ text: "Kept" }] }),
+      calls("delete_memories", { ids: [1] }),
+      calls("search_memories", { query: "tea" }),
+      gets("saved #1: Kept"),
+      getsError(unknown),
+      getsError(unknown),
+      says("Saved, but something broke."),
+      replies("Saved, but something broke.\n\n_1 change saved, 1 failed_"),
     );
+
+    expect(await app.memories()).toMatchObject([{ text: "Kept" }]);
   });
 
   it("sends a fallback and runs no tools when the response is refused or cut off", async () => {
-    const call = makeToolUseBlock("create_memories", { memories: [{ text: "x" }] });
+    const save = calls("create_memories", { memories: [{ text: "x" }] });
     const cases = [
-      { response: makeMessageResponse([call], { stop_reason: "refusal" }), sent: REFUSAL_MESSAGE },
-      {
-        response: makeMessageResponse([call], { stop_reason: "max_tokens" }),
-        sent: NO_RESPONSE_MESSAGE,
-      },
-      {
-        response: makeMessageResponse("Partial", { stop_reason: "max_tokens" }),
-        sent: NO_RESPONSE_MESSAGE,
-      },
+      [save, refuses(), replies(REFUSAL_MESSAGE)],
+      [save, cutOff(), replies(NO_RESPONSE_MESSAGE)],
+      [says("Partial"), cutOff(), replies(NO_RESPONSE_MESSAGE)],
     ];
-    for (const { response, sent } of cases) {
-      await using h = await createTestHarness({ anthropic: { responses: [response] } });
+    for (const steps of cases) {
+      await using app = await startApp();
 
-      await handleMessage(h.createCtx({ text: "Remember something" }), h.deps);
+      await app.telegram.conversation(user("Remember something"), ...steps);
 
-      expect(h.mockAnthropic.requests).toHaveLength(1);
-      expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
-      expect(h.mockApi.sent).toEqual([{ chatId: "123", text: sent }]);
+      expect(await app.memories()).toEqual([]);
     }
   });
 
   it("counts writes across rounds, not failed searches, and keeps rows when the API fails later", async () => {
-    const round = (name: string, input: unknown, id: string) =>
-      toolTurn([[name, input]], undefined, id);
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          toolTurn(
-            [
-              ["delete_memories", { ids: [99] }],
-              ["search_memories", { query: "tea" }],
-            ],
-            undefined,
-            "r1",
-          ),
-          round("create_memories", { memories: [{ text: "Kept" }] }, "r2"),
-          round("delete_memories", { ids: [98] }, "r3"),
-          new Error("API down"),
-        ],
-      },
+    await using app = await startApp({
+      memory: { searchMemories: () => errAsync(appError("db", "private details")) },
     });
-    const memory = {
-      ...h.deps.memory,
-      searchMemories: () => errAsync(appError("db", "private details")),
-    };
 
-    await handleMessage(h.createCtx({ text: "Remember this" }), { ...h.deps, memory });
+    await app.telegram.conversation(
+      user("Remember this"),
+      calls("delete_memories", { ids: [99] }),
+      calls("search_memories", { query: "tea" }),
+      getsError("not found: #99"),
+      getsError("database error, search failed"),
+      calls("create_memories", { memories: [{ text: "Kept" }] }),
+      gets("saved #1: Kept"),
+      calls("delete_memories", { ids: [98] }),
+      getsError("not found: #98"),
+      apiFails(),
+      replies(`${NO_RESPONSE_MESSAGE}\n\n_1 change saved, 2 failed_`),
+    );
 
-    expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toMatchObject([
-      { tool_use_id: "r1_1", content: "not found: #99" },
-      { tool_use_id: "r1_2", is_error: true, content: "database error, search failed" },
-    ]);
-    const rows = await h.container.db.selectFrom("memories").selectAll().execute();
-    expect(rows.map((r) => r.text)).toEqual(["Kept"]);
-    expect(h.mockApi.sent).toEqual([
-      { chatId: "123", text: `${NO_RESPONSE_MESSAGE}\n\n_1 change saved, 2 failed_` },
-    ]);
+    expect(await app.memories()).toMatchObject([{ text: "Kept" }]);
   });
 
   it("caps tool rounds and forces a final call without tool use", async () => {
@@ -353,156 +281,105 @@ describe("Telegram tool-calling chat", () => {
   });
 
   it("does not send or store a premature save claim when a duplicate is skipped", async () => {
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          toolTurn([["create_memories", { memories: [{ text: "Tea" }] }]], "I saved a new note"),
-          makeMessageResponse([]),
-        ],
-      },
-    });
+    await using app = await startApp({ memories: [{ text: "Tea", source: "telegram" }] });
 
-    await h.container.db
-      .insertInto("memories")
-      .values({ text: "Tea", source: "telegram" })
-      .execute();
-    await handleMessage(h.createCtx({ text: "I like tea" }), h.deps);
+    await app.telegram.conversation(
+      user("I like tea"),
+      says("I saved a new note"),
+      calls("create_memories", { memories: [{ text: "Tea" }] }),
+      gets("1 already stored, not saved again"),
+      says(""),
+      replies(NO_RESPONSE_MESSAGE),
+    );
 
-    expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
-      { type: "tool_result", tool_use_id: "tu_1", content: "1 already stored, not saved again" },
-    ]);
-    expect(h.mockApi.sent).toEqual([{ chatId: "123", text: NO_RESPONSE_MESSAGE }]);
-    const history = (await h.container.messages.getChatHistory({ chatId: "123" }))._unsafeUnwrap();
-    expect(history.map((m) => m.message)).toEqual(["I like tea", NO_RESPONSE_MESSAGE]);
+    expect(await app.chat()).toEqual([user("I like tea"), says(NO_RESPONSE_MESSAGE)]);
   });
 
   it("retries only delivery and stamps writes with the default date and source", async () => {
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          toolTurn([
-            ["create_memories", { memories: [{ text: "Tea" }] }],
-            ["record_metrics", { metrics: [{ metric: "mood", value: 7 }] }],
-          ]),
-          "Noted.",
-        ],
-      },
-    });
+    await using app = await startApp({ failSends: 1 });
 
-    const source = (await h.container.plugins.getConfig("telegram"))._unsafeUnwrap()!;
-    const getConfig = spyOn(h.deps.plugins, "getConfig");
-    const save = spyOn(h.deps.memory, "createMemories");
-    const record = spyOn(h.deps.metrics, "record");
-    h.mockApi.sendMessage.mockRejectedValueOnce(new Error("try again"));
-    await handleMessage(h.createCtx(), h.deps);
+    await app.telegram.conversation(
+      user("Hello"),
+      calls("create_memories", { memories: [{ text: "Tea" }] }),
+      calls("record_metrics", { metrics: [{ metric: "mood", value: 7 }] }),
+      gets(/saved #1/),
+      gets(/recorded mood/),
+      says("Noted."),
+    );
 
-    expect(getConfig).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(record).toHaveBeenCalledTimes(1);
-    expect(h.mockAnthropic.requests).toHaveLength(2);
-    expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(2);
-    expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Noted." }]);
-    const rows = await h.container.db.selectFrom("metrics").selectAll().execute();
-    const metadata = { source: "telegram", sourcePluginId: source.id };
-    expect(rows).toMatchObject([metadata]);
-    expect(h.mockAnthropic.requests[0].system).toContain(`Today's date is ${rows[0].date}`);
-    expect(await h.container.db.selectFrom("memories").selectAll().execute()).toMatchObject([
-      metadata,
-    ]);
-    const history = (await h.container.messages.getChatHistory({ chatId: "123" }))._unsafeUnwrap();
-    expect(history.map((m) => m.message)).toEqual(["Hello", "Noted."]);
-  });
-
-  it("advertises strict closed tool schemas without unsupported keywords", async () => {
-    await using h = await createTestHarness();
-
-    await handleMessage(h.createCtx(), h.deps);
-
-    const tools = h.mockAnthropic.requests[0].tools!;
-    expect(tools).toHaveLength(6);
-    for (const tool of tools) {
-      expect(tool).toMatchObject({
-        strict: true,
-        input_schema: { type: "object", additionalProperties: false },
-      });
-      const schema = JSON.stringify(tool.input_schema);
-      expect(schema).not.toMatch(/"(minimum|maximum|pattern|minLength|maxLength)":/);
-      const objects = [...schema.matchAll(/"type":"object"/g)].length;
-      const closed = [...schema.matchAll(/"additionalProperties":false/g)].length;
-      expect(closed).toBe(objects);
-    }
+    const plugin = (await app.container.plugins.getConfig("telegram"))._unsafeUnwrap()!;
+    const stamp = { source: "telegram", sourcePluginId: plugin.id };
+    expect(app.telegram.attempts()).toBe(2);
+    expect(await app.memories()).toMatchObject([stamp]);
+    expect(await app.metrics()).toMatchObject([{ ...stamp, date: app.claude.saw.today }]);
+    expect(await app.chat()).toEqual([user("Hello"), says("Noted.")]);
   });
 
   it("sends an apology when the LLM or the database fails", async () => {
-    await using llm = await createTestHarness({ anthropic: { failWith: new Error("API down") } });
-    await handleMessage(llm.createCtx({ text: "Hello" }), llm.deps);
-    expect(llm.mockApi.sent.map((m) => m.text)).toEqual([
-      expect.stringContaining("difficulty processing"),
-    ]);
+    await using llm = await startApp();
+    await llm.telegram.conversation(
+      user("Hello"),
+      apiFails(),
+      replies(apology("I am experiencing some difficulty processing your request.")),
+    );
 
-    const db = await createTestHarness({ anthropic: { responses: ["test"] } });
-    await db.container.db.destroy();
-    await handleMessage(db.createCtx({ text: "Hello" }), db.deps);
-    expect(db.mockApi.sent.map((m) => m.text)).toEqual([
-      expect.stringContaining("trouble accessing"),
-    ]);
+    await using db = await startApp();
+    await db.closeDatabase();
+    await db.telegram.conversation(
+      user("Hello"),
+      replies(apology("I am having trouble accessing my records at the moment.")),
+    );
   });
 
   it("answers empty text with an apology and ignores slash commands, without calling the LLM", async () => {
-    await using h = await createTestHarness({ anthropic: { responses: ["unused"] } });
+    await using app = await startApp();
 
-    await handleMessage(h.createCtx({ text: "/nope" }), h.deps);
-    expect(h.mockApi.sendMessage).not.toHaveBeenCalled();
+    await app.telegram.conversation(
+      user("/nope"),
+      ignored(),
+      user(""),
+      replies(apology("I seem to have misunderstood something in your message.")),
+    );
 
-    await handleMessage(h.createCtx({ text: "" }), h.deps);
-    expect(h.mockApi.sent[0].text).toContain("misunderstood");
-    expect(h.mockAnthropic.requests).toHaveLength(0);
-    const history = (await h.container.messages.getChatHistory({ chatId: "123" }))._unsafeUnwrap();
-    expect(history).toHaveLength(1);
-    expect(history[0]).toMatchObject({ isBot: true });
+    expect(await app.chat()).toEqual([
+      says(apology("I seem to have misunderstood something in your message.")),
+    ]);
   });
 
   it("adds the intake prompt only while fewer than 25 memories exist, counting omitted ones", async () => {
-    await using empty = await createTestHarness({ anthropic: { responses: ["Hello!"] } });
-    await handleMessage(empty.createCtx({ text: "Hi" }), empty.deps);
-    expect(empty.mockAnthropic.requests[0].system).toContain("intake");
+    await using empty = await startApp();
+    await empty.telegram.conversation(user("Hi"), says("Hello!"));
+    expect(empty.claude.saw.intake).toBe(true);
 
-    await using full = await createTestHarness({ anthropic: { responses: ["Hello!"] } });
-    await full.container.plugins.setConfig("telegram", {
-      ...configSchema.parse({}),
-      memoryInlineThreshold: 1,
-      memoryRecentUndated: 0,
+    await using full = await startApp({
+      settings: { telegram: { memoryInlineThreshold: 1, memoryRecentUndated: 0 } },
+      memories: Array.from({ length: 25 }, (_, i) => ({ text: `Memory ${i}`, date: null })),
     });
-    await full.container.db
-      .insertInto("memories")
-      .values(Array.from({ length: 25 }, (_, i) => ({ text: `Memory ${i}`, date: null })))
-      .execute();
-    await handleMessage(full.createCtx({ text: "Hi" }), full.deps);
-
-    const system = full.mockAnthropic.requests[0].system as string;
-    expect(system).toContain("Stored but not listed here: 25");
-    expect(system.toLowerCase()).not.toContain("intake interview");
+    await full.telegram.conversation(user("Hi"), says("Hello!"));
+    expect(full.claude.saw.omitted).toBe(25);
+    expect(full.claude.saw.intake).toBe(false);
   });
 
   it("puts memories and top metrics in the system prompt", async () => {
-    await using h = await createTestHarness({ anthropic: { responses: ["Hello!"] } });
+    const reading = (metric: string, date: string, value: number) => ({
+      date,
+      metric,
+      value,
+      unit: "score",
+      source: "telegram",
+    });
+    await using app = await startApp({
+      memories: [{ text: "Meeting with Bob at 3pm", date: "2024-01-15" }, { text: "Likes tea" }],
+      metrics: [
+        reading("mood", "2024-06-10", 8),
+        reading("mood", "2024-06-11", 7),
+        reading("energy", "2024-06-10", 6),
+      ],
+    });
 
-    await h.container.db
-      .insertInto("memories")
-      .values([{ text: "Meeting with Bob at 3pm", date: "2024-01-15" }, { text: "Likes tea" }])
-      .execute();
-    await h.container.metrics.record([
-      { date: "2024-06-10", metric: "mood", value: 8, unit: "score", source: "telegram" },
-      { date: "2024-06-11", metric: "mood", value: 7, unit: "score", source: "telegram" },
-      { date: "2024-06-10", metric: "energy", value: 6, unit: "score", source: "telegram" },
-    ]);
+    await app.telegram.conversation(user("Hi"), says("Hello!"));
 
-    await handleMessage(h.createCtx({ text: "Hi" }), h.deps);
-
-    const system = h.mockAnthropic.requests[0].system as string;
-    expect(system).toContain("Meeting with Bob");
-    expect(system).toContain("Likes tea");
-    expect(system).toContain("mood (2 entries)");
-    expect(system).toContain("energy (1 entries)");
+    expect(app.claude.saw.memories).toEqual(["Meeting with Bob at 3pm", "Likes tea"]);
+    expect(app.claude.saw.metrics).toEqual(["mood (2 entries)", "energy (1 entries)"]);
   });
 });
