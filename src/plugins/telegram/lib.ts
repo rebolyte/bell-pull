@@ -8,7 +8,7 @@ import {
   type NextFunction,
 } from "grammy";
 import type { MessagesDomain } from "../../domains/messages/index.ts";
-import { AppError, appError, telegramError, toAppError } from "../../errors.ts";
+import { AppError, appError, telegramError } from "../../errors.ts";
 import { chunkByLines } from "../../utils/string.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { AppConfig } from "../../services/config.ts";
@@ -66,12 +66,15 @@ export const handleBotError = (
     .with("unexpected", () => "Something quite unexpected has occurred.")
     .exhaustive();
 
-  sendAndStoreMessage({
+  return sendAndStoreMessage({
     msgCtx,
     content: `${DEFAULT_APOLOGY} ${errorMessage}`,
     messagesDomain,
     retry,
-  }).match(() => {}, toAppError("unexpected", "Critical: Failed to send error message to user"));
+  }).match(
+    () => {},
+    (error) => log.error("Critical: Failed to send error message to user", { error }),
+  );
 };
 
 export const sendAndStoreMessage = ({

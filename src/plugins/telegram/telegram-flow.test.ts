@@ -1,4 +1,4 @@
-import { describe, it } from "bun:test";
+import { describe, it, spyOn } from "bun:test";
 import { expect } from "bun:test";
 import type { CommandContext, Context } from "grammy";
 import { sql } from "kysely";
@@ -951,6 +951,78 @@ describe("Telegram Message Flow", () => {
   });
 
   describe("error handling", () => {
+    it("waits for a pending error reply and its history write", async () => {
+      const h = await createTestHarness({ anthropic: { failWith: new Error("offline") } });
+      const started = Promise.withResolvers<void>();
+      const delivery = Promise.withResolvers<{ message_id: number }>();
+      h.mockApi.sendMessage.mockImplementationOnce(() => {
+        started.resolve();
+        return delivery.promise;
+      });
+
+      const handling = handleMessage(h.createCtx(), h.deps);
+      try {
+        await started.promise;
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(Bun.peek.status(handling)).toBe("pending");
+        delivery.resolve({ message_id: 1 });
+        await handling;
+        const history = (
+          await h.container.messages.getChatHistory({ chatId: "123" })
+        )._unsafeUnwrap();
+        expect(history.map((m) => m.message)).toEqual([
+          "Hello",
+          h.mockApi.sendMessage.mock.calls[0][1],
+        ]);
+      } finally {
+        delivery.resolve({ message_id: 1 });
+        await handling;
+        await h.cleanup();
+      }
+    });
+
+    it("retries only delivery and preserves the one source for both writes", async () => {
+      const h = await createTestHarness({
+        anthropic: {
+          responses: [
+            toolTurn([
+              ["create_memories", { memories: [{ text: "Tea" }] }],
+              ["record_metrics", { metrics: [{ metric: "mood", value: 7 }] }],
+            ]),
+            "Noted.",
+          ],
+        },
+      });
+      try {
+        const source = (await h.container.plugins.getConfig("telegram"))._unsafeUnwrap()!;
+        const getConfig = spyOn(h.deps.plugins, "getConfig");
+        const save = spyOn(h.deps.memory, "createMemories");
+        const record = spyOn(h.deps.metrics, "record");
+        h.mockApi.sendMessage.mockRejectedValueOnce(new Error("try again"));
+        await handleMessage(h.createCtx(), h.deps);
+
+        expect(getConfig).toHaveBeenCalledTimes(1);
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(record).toHaveBeenCalledTimes(1);
+        expect(h.mockAnthropic.requests).toHaveLength(2);
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(2);
+        expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Noted." }]);
+        const rows = await h.container.db.selectFrom("metrics").selectAll().execute();
+        const metadata = { source: "telegram", sourcePluginId: source.id };
+        expect(rows).toMatchObject([metadata]);
+        expect(h.mockAnthropic.requests[0].system).toContain(`Today's date is ${rows[0].date}`);
+        expect(await h.container.db.selectFrom("memories").selectAll().execute()).toMatchObject([
+          metadata,
+        ]);
+        const history = (
+          await h.container.messages.getChatHistory({ chatId: "123" })
+        )._unsafeUnwrap();
+        expect(history.map((m) => m.message)).toEqual(["Hello", "Noted."]);
+      } finally {
+        await h.cleanup();
+      }
+    });
+
     it("handles LLM failure gracefully", async () => {
       const h = await createTestHarness({
         anthropic: { failWith: new Error("API connection failed") },
@@ -991,8 +1063,8 @@ describe("Telegram Message Flow", () => {
       try {
         await handleMessage(h.createCtx({ text: "Hello" }), h.deps);
 
-        // withRetry attempts 3x for response, then error handler fires (not awaited, leaks timers)
-        expect(h.mockApi.sendMessage.mock.calls.length).toBeGreaterThanOrEqual(3);
+        // withRetry attempts 3x for response, then error handler retries delivery 3x
+        expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(6);
       } finally {
         await h.cleanup();
       }
@@ -1085,7 +1157,6 @@ describe("Telegram Message Flow", () => {
         expect(h.mockApi.sendMessage).toHaveBeenCalledTimes(1);
         expect(h.mockApi.sent[0].text).toContain("misunderstood");
 
-        await new Promise((r) => setTimeout(r, 150));
         const history = (
           await h.container.messages.getChatHistory({ chatId: "123" })
         )._unsafeUnwrap();
@@ -1130,6 +1201,7 @@ describe("Telegram Message Flow", () => {
 
         const system = h.mockAnthropic.requests[0].system as string;
         expect(system).toContain("Stored but not listed here: 25");
+        expect(system).toContain("Use search_memories for recall even when nothing needs saving.");
         expect(system.toLowerCase()).not.toContain("intake interview");
       } finally {
         await h.cleanup();

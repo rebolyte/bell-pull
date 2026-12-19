@@ -21,7 +21,7 @@ Behavioural rules:
 - Tool calls from earlier messages are not shown in the conversation; do not doubt or retract earlier confirmations because of that. The stored memories listed above are the current record.
 - If a tool result reports a failure, say so plainly instead of claiming success.
 - Write your reply after the tool results, based on what they report.
-- If nothing needs to be remembered, simply respond naturally without using tools.
+- Use search_memories for recall even when nothing needs saving. If no lookup or change is needed, simply respond naturally.
 
 Your response style:
 - Use a brief, natural-sounding tone characteristic of a personal assistant
@@ -115,17 +115,26 @@ export type TelegramPrompts = {
 
 export const makeSystemPrompt = (
   prompts: TelegramPrompts,
-  memoriesString: string,
-  todayStr: string,
-  topMetrics?: string | null,
-): string =>
-  `${prompts.backstory}\n\n${interpolate(prompts.systemPrompt, {
-    memories: memoriesString,
-    date: todayStr,
+  context: {
+    memories: string;
+    listed: number;
+    omitted: number;
+    date: string;
+    topMetrics: string | null;
+  },
+): string => {
+  const { memories, listed, omitted, date, topMetrics } = context;
+  const memoryList = omitted
+    ? `${memories}\n\nStored but not listed here: ${omitted}. Use search_memories to find them.`
+    : memories;
+  const instructions = interpolate(prompts.systemPrompt, {
+    memories: memoryList,
+    date,
     topMetrics: topMetrics ?? "No metrics tracked yet.",
-  })}`;
-
-export const makeIntakePrompt = (prompts: TelegramPrompts): string => prompts.intakePrompt;
+  });
+  const base = `${prompts.backstory}\n\n${instructions}`;
+  return listed + omitted < 25 ? `${base}\n\n${prompts.intakePrompt}` : base;
+};
 
 export const makeBriefingPrompt = (
   prompts: TelegramPrompts,

@@ -1,26 +1,12 @@
-import {
-  type CommandContext,
-  Context,
-  Filter,
-  webhookCallback as telegramWebhookCallback,
-} from "grammy";
-import { DateTime } from "luxon";
-import { ResultAsync } from "neverthrow";
-import * as R from "remeda";
-import type { Deps, Plugin } from "../../types/index.ts";
-
-import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
-import { configSchema, resolveConfig, type TelegramConfig } from "./schema.ts";
+import { type CommandContext, Context, webhookCallback as telegramWebhookCallback } from "grammy";
+import type { Plugin } from "../../types/index.ts";
+import { handleMessage, type BotDeps } from "./chat.ts";
+import { configSchema, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
-import { answer } from "./tool-loop.ts";
-import { type RetryFn, withRetry } from "../../utils/retry.ts";
+import { withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
-export type BotDeps = Deps<
-  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
-> & {
-  retry?: RetryFn;
-};
+export { handleMessage, type BotDeps };
 
 export const handleStartCommand = async (
   ctx: CommandContext<Context>,
@@ -38,10 +24,7 @@ export const handleStartCommand = async (
     retry,
   });
 
-  result.match(
-    () => {},
-    (error) => handleBotError(error, msgCtx, messagesDomain, log, retry),
-  );
+  if (result.isErr()) await handleBotError(result.error, msgCtx, messagesDomain, log, retry);
 };
 
 export const handleHelpCommand = async (
@@ -60,109 +43,7 @@ export const handleHelpCommand = async (
     retry,
   });
 
-  result.match(
-    () => {},
-    (error) => handleBotError(error, msgCtx, messagesDomain, log, retry),
-  );
-};
-
-export const handleMessage = async (
-  ctx: Filter<Context, "message">,
-  {
-    config,
-    log,
-    llm,
-    memory,
-    metrics,
-    messages: messagesDomain,
-    plugins,
-    retry = withRetry(),
-  }: BotDeps,
-) => {
-  const msgCtx = extractContext(ctx);
-
-  log.info`received: ${msgCtx.messageText.slice(0, 100)}...`;
-
-  if (msgCtx.messageText.startsWith("/")) {
-    return;
-  }
-
-  const result = await messagesDomain
-    .storeChatMessage({
-      chatId: msgCtx.chatId,
-      senderId: msgCtx.senderId,
-      senderName: msgCtx.senderName,
-      message: msgCtx.messageText,
-      isBot: false,
-    })
-    .andThen(() => plugins.getConfig("telegram", configSchema))
-    .andThen((telegramConfig) => {
-      const settings = resolveConfig(telegramConfig);
-      const today = DateTime.now().setZone(config.TIMEZONE);
-      const todayStr = today.toFormat("yyyy-MM-dd");
-
-      return ResultAsync.combine([
-        memory.getPromptMemories({
-          inlineThreshold: settings.memoryInlineThreshold,
-          daysBack: settings.memoryDaysBack,
-          daysAhead: settings.memoryDaysAhead,
-          recentUndated: settings.memoryRecentUndated,
-          today,
-        }),
-        // Retrieve chat history for this chat, which now includes the current message we just stored.
-        // by default, we'll get the last 50 messages
-        messagesDomain.getChatHistory({ chatId: msgCtx.chatId }),
-        metrics.topMetrics({ source: "telegram" }),
-      ]).andThen(([{ memories, omitted }, history, topMetricsSummary]) => {
-        const formattedMemories = [
-          memory.formatMemoriesForPrompt(memories),
-          omitted > 0
-            ? `Stored but not listed here: ${omitted}. Use search_memories to find them.`
-            : null,
-        ]
-          .filter(R.isNonNullish)
-          .join("\n\n");
-        const metricsSection = metrics.formatTopMetricsForPrompt(topMetricsSummary);
-        const basePrompt = makeSystemPrompt(settings, formattedMemories, todayStr, metricsSection);
-        const systemPrompt =
-          memories.length + omitted < 25
-            ? `${basePrompt}\n\n${makeIntakePrompt(settings)}`
-            : basePrompt;
-
-        return ResultAsync.fromSafePromise(
-          answer(
-            {
-              systemPrompt,
-              messages: messagesDomain.mapToLLM(history),
-              round: 0,
-              writes: { changed: 0, failed: 0 },
-              toolContext: {
-                memory,
-                metrics,
-                log,
-                today: todayStr,
-                pluginConfig: telegramConfig ?? undefined,
-              },
-            },
-            { llm, log, config },
-          ),
-        ).andThen((result) => result);
-      });
-    })
-    .andThen((reply) =>
-      sendAndStoreMessage({
-        msgCtx,
-        ...reply,
-        messagesDomain,
-        config,
-        retry,
-      }),
-    );
-
-  result.match(
-    () => {},
-    (error) => handleBotError(error, msgCtx, messagesDomain, log, retry),
-  );
+  if (result.isErr()) await handleBotError(result.error, msgCtx, messagesDomain, log, retry);
 };
 
 export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
