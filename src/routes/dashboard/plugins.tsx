@@ -83,7 +83,7 @@ async function getOAuthStatus(
   };
 }
 
-export const makePluginRoutes = (plugins: Plugin[]) => {
+export const makePluginRoutes = (plugins: Plugin[], { enableCrons = true } = {}) => {
   const pluginRoutes = new Hono<PluginRoutesEnv>();
 
   pluginRoutes.use("*", async (c, next) => {
@@ -189,7 +189,7 @@ export const makePluginRoutes = (plugins: Plugin[]) => {
     const result = await container.plugins.setConfig(name, mergedConfig);
     if (result.isErr()) return configError(result.error.message);
 
-    await registerPluginCrons(plugin, container);
+    if (enableCrons) await registerPluginCrons(plugin, container);
 
     return c.redirect(`/dashboard/plugins/${name}?flash=saved`);
   });

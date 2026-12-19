@@ -9,6 +9,7 @@ export class PluginsRpcService extends ExampleRpcService implements PluginRpcMet
   constructor(
     private container: Container,
     private plugins: Plugin<unknown>[],
+    private enableCrons = true,
   ) {
     super();
   }
@@ -62,7 +63,7 @@ export class PluginsRpcService extends ExampleRpcService implements PluginRpcMet
       return { success: false, error: result.error.message };
     }
 
-    await registerPluginCrons(plugin, this.container);
+    if (this.enableCrons) await registerPluginCrons(plugin, this.container);
 
     return { success: true };
   }

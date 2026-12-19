@@ -154,6 +154,30 @@ describe("cron-runner", () => {
     expect(getCronExpression(getTask("dashboard-job"))).toBe(legacy["dashboard-job-schedule"]);
   });
 
+  it("schedules nothing when saving settings with crons off", async () => {
+    const plugin = makeFakePlugin({ name: "quiet-plugin", cronJobs: [makeFakeJob("quiet-job")] });
+    const app = new Hono<HonoEnv>();
+    app.use("*", (c, next) => {
+      c.set("container", h.container);
+      return next();
+    });
+    // oxlint-disable-next-line typescript/no-explicit-any
+    app.route("/", makePluginRoutes([plugin as Plugin<any>], { enableCrons: false }));
+
+    const saved = await app.request(`/${plugin.name}/config`, {
+      method: "POST",
+      body: new URLSearchParams({ "quiet-job-enabled": "on" }),
+    });
+    expect(saved.headers.get("Location")).toEndWith("?flash=saved");
+
+    const { PluginsRpcService } = await import("./services/plugins-rpc.ts");
+    // oxlint-disable-next-line typescript/no-explicit-any
+    const rpc = new PluginsRpcService(h.container, [plugin as Plugin<any>], false);
+    expect((await rpc.setPluginConfig(plugin.name, {})).success).toBe(true);
+
+    expect([...cron.getTasks().values()].some((task) => task.name === "quiet-job")).toBe(false);
+  });
+
   describe("setPluginConfig RPC triggers reregistration", () => {
     it("updates cron schedule via RPC", async () => {
       const plugin = makeFakePlugin({
