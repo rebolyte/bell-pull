@@ -61,7 +61,8 @@ A mismatch prints expected and actual conversations as a diff.
 | Searching the system prompt for memories | `expect(app.claude.saw.memories).toEqual(["Lunch"])` |
 | Matching `tool_use_id`s, replayed blocks | Checked by the fake Claude in every test |
 
-`saw` describes the first request of the latest turn. Only tests about context need it.
+`saw` describes the first request of the latest turn: `history`, `memories`, `omitted` (memories stored
+but not listed), `metrics`, `today` and `intake`. Only tests about context need it.
 
 ## Dashboard
 
@@ -69,23 +70,26 @@ A mismatch prints expected and actual conversations as a diff.
 await app.dashboard.save("telegram", { memoryDaysBack: 3 });
 expect(await app.dashboard.settings("telegram")).toMatchObject({ memoryDaysBack: 3 });
 
-await app.dashboard.runJob("telegram-send-daily-briefing");
+await app.dashboard.runJob("telegram-send-daily-briefing", says("Good morning, sir."));
 ```
 
 - `save` loads the settings page, changes the given fields and submits the whole form, as a browser
   would. An unchecked box means off and a blank field keeps its old value, so a partial post would
   test something else.
 - `settings` reads the stored config.
-- `runJob` uses the existing "run now" route, which covers cron jobs.
+- `runJob` uses the existing "run now" route, which covers cron jobs. Optional steps script the Claude
+  call the job makes (`says`, `replies`, `apiFails`); with none, Claude must not be called.
 
 ## Harness
 
 - `startApp({ settings, memories, messages })`: real container and both Hono apps on in-memory
-  SQLite, seeded from plain data, crons off.
+  SQLite, seeded from plain data, crons off. Failure injection is plain options: `sql` (triggers),
+  `memory` (replace domain methods), `failSends` (number of Telegram sends to fail first).
 - Strict fake Claude. Every test fails if:
   - a tool call lacks a matching result, or results are out of order
   - assistant blocks, thinking included, are not replayed exactly
   - the system prompt or tools change between rounds
+  - `tool_choice` is anything but unset, except `{ type: "none" }` on the fifth request
   - the script runs out or has steps left (today's mock repeats its last response)
 - Saved data and settings keep plain `expect`. No given/when/then layer.
 - The harness gets a few tests of its own, mainly that a wrong conversation fails.

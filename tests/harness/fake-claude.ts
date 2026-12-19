@@ -42,6 +42,7 @@ export const SENDER = "TestUser";
 const PREFIX = `${SENDER} says: `;
 const PLACEHOLDERS = ["[Conversation continues]", "[Please continue]"];
 const EPHEMERAL = { type: "ephemeral" };
+const TOOL_ROUNDS = 4;
 
 const textOf = (content: unknown): string =>
   typeof content === "string"
@@ -82,6 +83,12 @@ export const makeFakeClaude = () => {
     const problem = (message: string) => t.problems.push(message);
     if (t.cached && !isDeepStrictEqual(request.cache_control, EPHEMERAL)) {
       problem("request is not cached (cache_control ephemeral missing)");
+    }
+    const choice = t.requests === TOOL_ROUNDS ? { type: "none" } : undefined;
+    if (!isDeepStrictEqual(request.tool_choice, choice)) {
+      problem(
+        `tool_choice on request ${t.requests + 1} was ${JSON.stringify(request.tool_choice)}, expected ${JSON.stringify(choice)}`,
+      );
     }
     if (!t.first) {
       const expected = t.turn.user === undefined ? undefined : `${PREFIX}${t.turn.user}`;

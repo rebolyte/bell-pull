@@ -165,6 +165,15 @@ describe("fake Claude", () => {
     expect(await problems(unthought)).toContain("not replayed exactly");
   });
 
+  it("rejects a wrong tool_choice for the round", async () => {
+    const claude = makeFakeClaude();
+    claude.begin(script, true);
+    const forbidden = { ...(request([first]) as object), tool_choice: { type: "none" } } as never;
+    await claude.client.messages.stream(forbidden, undefined as never).finalMessage();
+
+    expect(claude.end().problems.join("\n")).toContain("tool_choice on request 1");
+  });
+
   it("rejects a system prompt that changes and unattributed history", async () => {
     expect(await problems((a) => replay(a, "toolu_1", "toolu_2"), "other")).toContain(
       "system prompt changed",

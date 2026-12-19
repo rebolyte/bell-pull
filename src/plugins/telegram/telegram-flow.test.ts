@@ -1,12 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import { errAsync } from "neverthrow";
-import { createTestHarness } from "../../../tests/fixtures/container.ts";
-import {
-  makeMessageResponse,
-  makeTextBlock,
-  makeThinkingBlock,
-  makeToolUseBlock,
-} from "../../../tests/fixtures/mocks.ts";
 import {
   apiFails,
   calls,
@@ -22,18 +15,7 @@ import {
 } from "../../../tests/harness/index.ts";
 import { appError } from "../../errors.ts";
 import { NO_RESPONSE_MESSAGE, REFUSAL_MESSAGE } from "../../services/llm.ts";
-import { handleMessage } from "./index.ts";
 import { DEFAULT_APOLOGY } from "./prompt.ts";
-
-const toolTurn = (calls: [name: string, input: unknown][], text?: string, prefix = "tu") =>
-  makeMessageResponse(
-    [
-      makeThinkingBlock("planning", "sig-1"),
-      ...(text ? [makeTextBlock(text)] : []),
-      ...calls.map(([name, input], i) => makeToolUseBlock(name, input, `${prefix}_${i + 1}`)),
-    ],
-    { stop_reason: "tool_use" },
-  );
 
 const apology = (reason: string) => `${DEFAULT_APOLOGY} ${reason}`;
 const crash = () => {
@@ -251,33 +233,20 @@ describe("Telegram tool-calling chat", () => {
     expect(await app.memories()).toMatchObject([{ text: "Kept" }]);
   });
 
-  it("caps tool rounds and forces a final call without tool use", async () => {
-    const search = (n: number) =>
-      toolTurn([["search_memories", { query: "x" }]], undefined, `s${n}`);
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          search(1),
-          search(2),
-          search(3),
-          search(4),
-          toolTurn(
-            [["create_memories", { memories: [{ text: "Forbidden" }] }]],
-            "Enough searching.",
-            "s5",
-          ),
-        ],
-      },
-    });
+  it("caps tool rounds: the fifth request must forbid tools", async () => {
+    await using app = await startApp();
+    const round = [calls("search_memories", { query: "x" }), gets("No memories matched.")];
 
-    await handleMessage(h.createCtx({ text: "Find things" }), h.deps);
+    await app.telegram.conversation(
+      user("Find things"),
+      ...round,
+      ...round,
+      ...round,
+      ...round,
+      says("Enough searching."),
+    );
 
-    expect(h.mockAnthropic.requests).toHaveLength(5);
-    expect(h.mockAnthropic.requests[3].tool_choice).toBeUndefined();
-    expect(h.mockAnthropic.requests[4].tool_choice).toEqual({ type: "none" });
-    expect(h.mockAnthropic.requests[4].tools).toEqual(h.mockAnthropic.requests[0].tools);
-    expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
-    expect(h.mockApi.sent).toEqual([{ chatId: "123", text: NO_RESPONSE_MESSAGE }]);
+    expect(await app.memories()).toEqual([]);
   });
 
   it("does not send or store a premature save claim when a duplicate is skipped", async () => {
