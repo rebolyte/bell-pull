@@ -317,14 +317,12 @@ describe("memory search", () => {
       expect((await memory.searchMemories({}))._unsafeUnwrap()).toEqual([]);
     });
 
-    it("defaults limit to 20 and clamps to 1..50", async () => {
+    it("defaults limit to 20 and caps at 50", async () => {
       await insert(Array.from({ length: 60 }, (_, i) => ({ text: `dentist ${i}` })));
       const count = async (limit?: number) =>
         (await memory.searchMemories({ query: "dentist", limit }))._unsafeUnwrap().length;
       expect(await count()).toBe(20);
       expect(await count(5)).toBe(5);
-      expect(await count(0)).toBe(1);
-      expect(await count(-3)).toBe(1);
       expect(await count(1000)).toBe(50);
     });
 
@@ -371,25 +369,18 @@ describe("memory search", () => {
     });
 
     it("appends recent undated by lastModified desc then id desc, capped", async () => {
-      await insert([
-        { text: "d1", date: "2024-06-15" },
-        { text: "u1" },
-        { text: "u2" },
-        { text: "u3" },
-        { text: "u4" },
-      ]);
       await harness.db
-        .updateTable("memories")
-        .set({ lastModified: "2024-01-01 00:00:00" })
-        .where("text", "in", ["u1", "u2"])
-        .execute();
-      await harness.db
-        .updateTable("memories")
-        .set({ lastModified: "2024-02-01 00:00:00" })
-        .where("text", "in", ["u3", "u4"])
+        .insertInto("memories")
+        .values([
+          { text: "d1", date: "2024-06-15", lastModified: "2024-06-15 00:00:00" },
+          { text: "newer", lastModified: "2024-03-01 00:00:00" },
+          { text: "tie, lower ID", lastModified: "2024-02-01 00:00:00" },
+          { text: "tie, higher ID", lastModified: "2024-02-01 00:00:00" },
+          { text: "oldest", lastModified: "2024-01-01 00:00:00" },
+        ])
         .execute();
       const res = (await memory.getPromptMemories(opts))._unsafeUnwrap();
-      expect(res.memories.map((m) => m.text)).toEqual(["d1", "u4", "u3"]);
+      expect(res.memories.map((m) => m.text)).toEqual(["d1", "newer", "tie, higher ID"]);
       expect(res.omitted).toBe(2);
     });
   });

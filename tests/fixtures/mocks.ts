@@ -95,17 +95,13 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
   };
 
   // Wrap in spy to track calls
-  const streamSpy = mock(streamImpl);
-
   return {
     client: {
       messages: {
-        stream: streamSpy,
+        stream: streamImpl,
       },
     } as unknown as Anthropic,
-    streamSpy,
     requests,
-    getCallCount: () => requests.length,
   };
 };
 

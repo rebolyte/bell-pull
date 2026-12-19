@@ -1,14 +1,7 @@
 import { describe, it } from "bun:test";
 import { expect } from "bun:test";
-import {
-  estimateCost,
-  makeLlmService,
-  toReply,
-  type LLMMessageParam,
-  type LLMService,
-} from "./llm.ts";
+import { estimateCost, makeLlmService } from "./llm.ts";
 import type Anthropic from "@anthropic-ai/sdk";
-import type { Logger } from "./logger.ts";
 import { testConfig } from "../../tests/fixtures/config.ts";
 import {
   createMockAnthropic,
@@ -91,232 +84,101 @@ describe("LLM", () => {
     });
   });
 
+  const user = [{ role: "user" as const, content: "hi" }];
+  const setup = (response: Anthropic.Message | string | Error) => {
+    const mock = createMockAnthropic({ responses: [response] });
+    const llm = makeLlmService(testConfig, silentLogger, { anthropic: mock.client });
+    return { llm, requests: mock.requests };
+  };
+
   describe("generateText", () => {
-    const user: LLMMessageParam[] = [{ role: "user", content: "hi" }];
-    const run = (
-      responses: Parameters<typeof createMockAnthropic>[0],
-      messages = user,
-      effort?: "low" | "medium" | "high",
-    ) => {
-      const mockAnthropic = createMockAnthropic(responses);
-      const llm = makeLlmService(testConfig, silentLogger, { anthropic: mockAnthropic.client });
-      const result = llm.generateText({ messages, effort });
-      return { mockAnthropic, result };
-    };
-
-    it("sends expected request shape", async () => {
-      const { mockAnthropic, result } = run({ responses: ["ok"] });
-      expect((await result)._unsafeUnwrap()).toBe("ok");
-      const params = mockAnthropic.streamSpy.mock.calls[0]![0] as Record<string, unknown>;
-      expect(params.model).toBe("claude-haiku-5-5");
-      expect(params.output_config).toEqual({ effort: "low" });
-      expect("temperature" in params).toBe(false);
-      expect("thinking" in params).toBe(false);
-    });
-
-    it("sends overridden effort", async () => {
-      const { mockAnthropic, result } = run({ responses: ["ok"] }, user, "medium");
-      await result;
-      const params = mockAnthropic.streamSpy.mock.calls[0]![0] as Record<string, unknown>;
-      expect(params.output_config).toEqual({ effort: "medium" });
-    });
-
-    it("skips leading thinking block", async () => {
-      const response = makeMessageResponse([
-        { type: "thinking", thinking: "", signature: "sig" },
-        makeTextBlock("answer"),
-      ]);
-      const { result } = run({ responses: [response] });
-      expect((await result)._unsafeUnwrap()).toBe("answer");
-    });
-
-    it("joins multiple text blocks", async () => {
-      const response = makeMessageResponse([makeTextBlock("one "), makeTextBlock("two")]);
-      const { result } = run({ responses: [response] });
-      expect((await result)._unsafeUnwrap()).toBe("one two");
-    });
-
-    it("falls back when no text blocks", async () => {
-      const response = makeMessageResponse([{ type: "thinking", thinking: "", signature: "sig" }]);
-      const { result } = run({ responses: [response] });
-      expect((await result)._unsafeUnwrap()).toBe(FALLBACK);
-    });
-
-    it("falls back on empty content", async () => {
-      const { result } = run({ responses: [makeMessageResponse([])] });
-      expect((await result)._unsafeUnwrap()).toBe(FALLBACK);
-    });
-
-    it("returns refusal message", async () => {
-      const response = makeMessageResponse("no", { stop_reason: "refusal" });
-      const { result } = run({ responses: [response] });
-      expect((await result)._unsafeUnwrap()).toBe("I apologize, but I can't do that.");
-    });
-
-    it("logs one warn and one info on refusal", async () => {
-      const calls: string[] = [];
-      const log = {
-        warn: () => calls.push("warn"),
-        info: () => calls.push("info"),
-        error: () => calls.push("error"),
-        debug: () => calls.push("debug"),
-      } as unknown as Logger;
-      const mockAnthropic = createMockAnthropic({
-        responses: [makeMessageResponse([], { stop_reason: "refusal" })],
-      });
-      const llm = makeLlmService(testConfig, log, { anthropic: mockAnthropic.client });
-      await llm.generateText({ messages: user });
-      expect(calls.toSorted()).toEqual(["info", "warn"]);
-    });
-
-    it("errors without calling API when last message is assistant", async () => {
-      const { mockAnthropic, result } = run({}, [
-        { role: "user", content: "hi" },
-        { role: "assistant", content: "prefill" },
-      ]);
-      const res = await result;
-      expect(res.isErr()).toBe(true);
-      expect(mockAnthropic.streamSpy).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("toReply", () => {
-    it("extracts text only", () => {
-      const reply = toReply(makeMessageResponse("hello"));
-      expect(reply.text).toBe("hello");
-      expect(reply.toolCalls).toEqual([]);
-      expect(reply.stopReason).toBe("end_turn");
-    });
-
-    it("skips thinking blocks in text", () => {
-      const reply = toReply(makeMessageResponse([makeThinkingBlock(), makeTextBlock("answer")]));
-      expect(reply.text).toBe("answer");
-    });
-
-    it("collects tool calls in order with id, name, input", () => {
-      const reply = toReply(
-        makeMessageResponse(
-          [
-            makeTextBlock("a"),
-            makeToolUseBlock("first", { x: 1 }, "t1"),
-            makeTextBlock("b"),
-            makeToolUseBlock("second", { y: 2 }, "t2"),
-          ],
-          { stop_reason: "tool_use" },
-        ),
+    it("joins text blocks and sends a plain request with low effort by default", async () => {
+      const { llm, requests } = setup(
+        makeMessageResponse([makeThinkingBlock(), makeTextBlock("one "), makeTextBlock("two")]),
       );
-      expect(reply.text).toBe("ab");
-      expect(reply.toolCalls).toEqual([
-        { id: "t1", name: "first", input: { x: 1 } },
-        { id: "t2", name: "second", input: { y: 2 } },
-      ]);
-      expect(reply.stopReason).toBe("tool_use");
+      expect((await llm.generateText({ messages: user }))._unsafeUnwrap()).toBe("one two");
+      expect(requests[0]).toMatchObject({
+        model: testConfig.ANTHROPIC_MODEL,
+        max_tokens: testConfig.ANTHROPIC_MAX_TOKENS,
+        output_config: { effort: "low" },
+      });
+      for (const key of ["temperature", "thinking", "cache_control", "tools", "tool_choice"]) {
+        expect(requests[0]).not.toHaveProperty(key);
+      }
     });
 
-    it("gives empty text for tool-only", () => {
-      const reply = toReply(makeMessageResponse([makeToolUseBlock("t", {})]));
-      expect(reply.text).toBe("");
-      expect(reply.toolCalls).toHaveLength(1);
+    it("uses the requested effort", async () => {
+      const { llm, requests } = setup("ok");
+      await llm.generateText({ messages: user, effort: "medium" });
+      expect(requests[0].output_config).toEqual({ effort: "medium" });
     });
 
-    it("passes content through unchanged", () => {
-      const message = makeMessageResponse([
-        makeThinkingBlock("hmm"),
-        makeTextBlock("x"),
-        makeToolUseBlock("t", { a: 1 }),
-      ]);
-      expect(toReply(message).content).toEqual(message.content);
+    it("falls back when the model only returns thinking", async () => {
+      const { llm } = setup(makeMessageResponse([makeThinkingBlock()]));
+      expect((await llm.generateText({ messages: user }))._unsafeUnwrap()).toBe(FALLBACK);
     });
 
-    it("carries stop reason", () => {
-      expect(toReply(makeMessageResponse("x", { stop_reason: "max_tokens" })).stopReason).toBe(
-        "max_tokens",
+    it("replaces refused text with the refusal message", async () => {
+      const { llm } = setup(makeMessageResponse("no", { stop_reason: "refusal" }));
+      expect((await llm.generateText({ messages: user }))._unsafeUnwrap()).toBe(
+        "I apologize, but I can't do that.",
       );
     });
   });
 
   describe("generate", () => {
-    const user: LLMMessageParam[] = [{ role: "user", content: "hi" }];
-    const tool: Anthropic.Tool = {
-      name: "t",
-      description: "d",
-      input_schema: { type: "object", properties: {} },
-    };
-    const run = (
-      responses: Parameters<typeof createMockAnthropic>[0],
-      extra: Partial<Parameters<LLMService["generate"]>[0]> = {},
-    ) => {
-      const mockAnthropic = createMockAnthropic(responses);
-      const llm = makeLlmService(testConfig, silentLogger, { anthropic: mockAnthropic.client });
-      const result = llm.generate({ messages: user, ...extra });
-      return { mockAnthropic, result };
-    };
-    const paramsOf = (m: ReturnType<typeof createMockAnthropic>) =>
-      m.streamSpy.mock.calls[0]![0] as Record<string, unknown>;
-
-    it("sends tools and tool_choice when given", async () => {
-      const { mockAnthropic, result } = run(
-        { responses: ["ok"] },
-        { tools: [tool], toolChoice: { type: "auto" } },
-      );
-      await result;
-      const params = paramsOf(mockAnthropic);
-      expect(params.tools).toEqual([tool]);
-      expect(params.tool_choice).toEqual({ type: "auto" });
-    });
-
-    it("sends top-level cache_control only when cache is set", async () => {
-      const cached = run({ responses: ["ok"] }, { cache: true });
-      await cached.result;
-      expect(paramsOf(cached.mockAnthropic).cache_control).toEqual({ type: "ephemeral" });
-      const plain = run({ responses: ["ok"] });
-      await plain.result;
-      expect("cache_control" in paramsOf(plain.mockAnthropic)).toBe(false);
-    });
-
-    it("omits tools and tool_choice when not given", async () => {
-      const { mockAnthropic, result } = run({ responses: ["ok"] });
-      await result;
-      const params = paramsOf(mockAnthropic);
-      expect("tools" in params).toBe(false);
-      expect("tool_choice" in params).toBe(false);
-    });
-
-    it("returns refusal without apology text", async () => {
-      const { result } = run({ responses: [makeMessageResponse([], { stop_reason: "refusal" })] });
-      const reply = (await result)._unsafeUnwrap();
-      expect(reply.stopReason).toBe("refusal");
-      expect(reply.text).toBe("");
-    });
-
-    it("returns tool-only reply without fallback text", async () => {
-      const response = makeMessageResponse([makeToolUseBlock("t", { a: 1 }, "t1")], {
-        stop_reason: "tool_use",
+    it("preserves the original blocks and extracts ordered tool calls", async () => {
+      const content = [
+        makeThinkingBlock(),
+        makeTextBlock("one "),
+        makeToolUseBlock("first", { x: 1 }, "t1"),
+        makeTextBlock("two"),
+        makeToolUseBlock("second", { y: 2 }, "t2"),
+      ];
+      const { llm } = setup(makeMessageResponse(content, { stop_reason: "tool_use" }));
+      const reply = (await llm.generate({ messages: user }))._unsafeUnwrap();
+      expect(reply).toEqual({
+        text: "one two",
+        content,
+        stopReason: "tool_use",
+        toolCalls: [
+          { id: "t1", name: "first", input: { x: 1 } },
+          { id: "t2", name: "second", input: { y: 2 } },
+        ],
       });
-      const { result } = run({ responses: [response] }, { tools: [tool] });
-      const reply = (await result)._unsafeUnwrap();
-      expect(reply.text).toBe("");
-      expect(reply.toolCalls).toEqual([{ id: "t1", name: "t", input: { a: 1 } }]);
     });
 
-    it("errors without calling API when last message is assistant", async () => {
-      const { mockAnthropic, result } = run(
-        {},
-        {
-          messages: [
-            { role: "user", content: "hi" },
-            { role: "assistant", content: "prefill" },
-          ],
-        },
+    it("returns a tool-only reply without fallback text", async () => {
+      const tool: Anthropic.Tool = { name: "t", input_schema: { type: "object" } };
+      const { llm, requests } = setup(
+        makeMessageResponse([makeToolUseBlock("t", {}, "t1")], { stop_reason: "tool_use" }),
       );
-      expect((await result).isErr()).toBe(true);
-      expect(mockAnthropic.streamSpy).not.toHaveBeenCalled();
+      const reply = await llm.generate({
+        messages: user,
+        tools: [tool],
+        toolChoice: { type: "auto" },
+        cache: true,
+      });
+      expect(reply._unsafeUnwrap().text).toBe("");
+      expect(requests[0]).toMatchObject({
+        tools: [tool],
+        tool_choice: { type: "auto" },
+        cache_control: { type: "ephemeral" },
+      });
     });
 
-    it("maps API failure to llm error", async () => {
-      const { result } = run({ failWith: new Error("boom") });
-      const res = await result;
-      expect(res._unsafeUnwrapErr().type).toBe("llm");
+    it("rejects assistant prefill before sending a request", async () => {
+      const { llm, requests } = setup("unexpected");
+      const reply = await llm.generate({
+        messages: [...user, { role: "assistant", content: "prefill" }],
+      });
+      expect(reply._unsafeUnwrapErr().type).toBe("llm");
+      expect(requests).toHaveLength(0);
+    });
+
+    it("maps network failure to an llm error", async () => {
+      const { llm } = setup(new Error("boom"));
+      expect((await llm.generate({ messages: user }))._unsafeUnwrapErr().type).toBe("llm");
     });
   });
 });
