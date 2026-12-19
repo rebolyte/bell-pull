@@ -2,6 +2,7 @@ import { describe, expect, it, spyOn } from "bun:test";
 import { sql } from "kysely";
 import { errAsync } from "neverthrow";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
+import { calls, gets, says, startApp, user } from "../../../tests/harness/index.ts";
 import {
   makeMessageResponse,
   makeTextBlock,
@@ -25,91 +26,59 @@ const toolTurn = (calls: [name: string, input: unknown][], text?: string, prefix
 
 describe("Telegram tool-calling chat", () => {
   it("finds an omitted memory, edits by returned ID and searches the new text", async () => {
-    const find = toolTurn([["search_memories", { query: "dentist" }]], undefined, "find");
-    await using h = await createTestHarness({
-      anthropic: {
-        responses: [
-          find,
-          ({ messages }) => {
-            const content = messages.at(-1)?.content;
-            const result = Array.isArray(content) ? content[0] : undefined;
-            const line = result?.type === "tool_result" ? result.content : undefined;
-            const id = typeof line === "string" && line.match(/\[ID: (\d+)\]/)?.[1];
-            return toolTurn([
-              [
-                "edit_memories",
-                { edits: [{ id: Number(id), text: "Dentist with Dr Who at noon", date: null }] },
-              ],
-              ["search_memories", { query: "noon" }],
-            ]);
-          },
-          "Updated, sir.",
-          "Any time.",
-        ],
-      },
-    });
-
-    await h.container.plugins.setConfig("telegram", {
-      ...configSchema.parse({}),
-      memoryInlineThreshold: 1,
-      memoryRecentUndated: 0,
-    });
-    await h.container.db
-      .insertInto("memories")
-      .values([
+    await using app = await startApp({
+      settings: { telegram: { memoryInlineThreshold: 1, memoryRecentUndated: 0 } },
+      memories: [
         { id: 3, text: "Lunch", date: "2020-01-02" },
         { id: 7, text: "Dentist with Dr Who", date: "2020-01-01" },
-      ])
-      .execute();
+      ],
+    });
 
-    await handleMessage(h.createCtx({ text: "Move dentist to noon, date TBD" }), h.deps);
-
-    const { requests } = h.mockAnthropic;
-    expect(requests[0].system).not.toContain("Dr Who");
-    expect(requests[0].system).toContain(
-      "Stored but not listed here: 2. Use search_memories to find them.",
+    await app.telegram.conversation(
+      user("Move dentist to noon, date TBD"),
+      calls("search_memories", { query: "dentist" }),
+      gets(/\[ID: 7\]/),
+      calls("edit_memories", {
+        edits: [{ id: 7, text: "Dentist with Dr Who at noon", date: null }],
+      }),
+      calls("search_memories", { query: "noon" }),
+      gets("updated #7"),
+      gets(/Dentist with Dr Who at noon/),
+      says("Updated, sir."),
     );
-    expect(requests[1].messages.at(-2)).toEqual({ role: "assistant", content: find.content });
-    expect(requests[1].messages.at(-1)?.content).toMatchObject([
-      { tool_use_id: "find_1", content: expect.stringContaining("[ID: 7]") },
-    ]);
-    expect(requests[2].messages.at(-1)).toMatchObject({
-      role: "user",
-      content: [
-        { tool_use_id: "tu_1", content: "updated #7" },
-        { tool_use_id: "tu_2", content: expect.stringContaining("Dentist with Dr Who at noon") },
-      ],
-    });
-    expect(requests[2].messages.at(-2)).toMatchObject({
-      role: "assistant",
-      content: [
-        { type: "thinking", thinking: "planning", signature: "sig-1" },
-        { type: "tool_use", id: "tu_1", name: "edit_memories" },
-        { type: "tool_use", id: "tu_2", name: "search_memories" },
-      ],
-    });
-    for (const request of requests.slice(0, 3)) {
-      expect(request.system).toBe(requests[0].system);
-      expect(request.tools).toEqual(requests[0].tools);
-      expect(request.cache_control).toEqual({ type: "ephemeral" });
-    }
-    expect(
-      await h.container.db
-        .selectFrom("memories")
-        .select(["id", "text", "date"])
-        .orderBy("id")
-        .execute(),
-    ).toEqual([
+
+    expect(app.claude.saw.memories).toEqual([]);
+    expect(app.claude.saw.omitted).toBe(2);
+    expect(await app.memories()).toMatchObject([
       { id: 3, text: "Lunch", date: "2020-01-02" },
       { id: 7, text: "Dentist with Dr Who at noon", date: null },
     ]);
-    expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Updated, sir." }]);
 
-    await handleMessage(h.createCtx({ text: "Thanks" }), h.deps);
-    expect(requests[3].messages).toEqual([
-      { role: "user", content: "TestUser says: Move dentist to noon, date TBD" },
-      { role: "assistant", content: "Updated, sir." },
-      { role: "user", content: "TestUser says: Thanks" },
+    await app.telegram.conversation(user("Thanks"), says("Any time."));
+
+    expect(app.claude.saw.history).toEqual([
+      user("Move dentist to noon, date TBD"),
+      says("Updated, sir."),
+    ]);
+  });
+
+  it("shows Claude earlier messages of the chat, oldest first", async () => {
+    await using app = await startApp({
+      messages: [
+        user("Hello"),
+        says("Good day, sir."),
+        user("What is my name?"),
+        says("Not yet known."),
+      ],
+    });
+
+    await app.telegram.conversation(user("Call me Jim"), says("Very well, Jim."));
+
+    expect(app.claude.saw.history).toEqual([
+      user("Hello"),
+      says("Good day, sir."),
+      user("What is my name?"),
+      says("Not yet known."),
     ]);
   });
 
