@@ -1,10 +1,10 @@
 import * as R from "remeda";
-import type { Writes } from "./tools/define.ts";
+import type { Changes } from "./tools/define.ts";
 
-export const makeFooter = ({ changed, failed }: Writes, showSaved: boolean): string | undefined => {
-  if (!failed && !(changed && showSaved)) return undefined;
+export const makeFooter = ({ saved, failed }: Changes, showSaved: boolean): string | undefined => {
+  if (!failed && !(saved && showSaved)) return undefined;
   return [
-    changed > 0 ? `${changed} change${changed === 1 ? "" : "s"} saved` : null,
+    saved > 0 ? `${saved} change${saved === 1 ? "" : "s"} saved` : null,
     failed > 0 ? `${failed} failed` : null,
   ]
     .filter(R.isNonNullish)

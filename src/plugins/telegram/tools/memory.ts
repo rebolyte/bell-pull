@@ -80,7 +80,7 @@ export const memoryTools = [
       const content = result.value.length
         ? memory.formatMemoriesForPrompt(result.value)
         : "No memories matched.";
-      return { content, changed: 0, failed: 0 };
+      return { content, saved: 0, failed: 0 };
     },
   }),
   defineTool({
@@ -111,18 +111,18 @@ export const memoryTools = [
     async execute({ edits }, { memory, log }) {
       const results = await Array.fromAsync(edits, (edit) =>
         memory.editMemory(edit).match(
-          (found) => ({ changed: found, line: `${found ? "updated" : "not found:"} #${edit.id}` }),
+          (found) => ({ updated: found, line: `${found ? "updated" : "not found:"} #${edit.id}` }),
           (error) => {
             log.error("Chat tool failed", { error });
-            return { changed: false, line: `could not update #${edit.id}` };
+            return { updated: false, line: `could not update #${edit.id}` };
           },
         ),
       );
-      const changed = R.sumBy(results, (r) => Number(r.changed));
+      const saved = R.sumBy(results, (r) => Number(r.updated));
       return report(
         results.map((r) => r.line),
-        changed,
-        edits.length - changed,
+        saved,
+        edits.length - saved,
       );
     },
   }),
