@@ -28,12 +28,7 @@ export const MetricEntrySchema = z.object({
 
 export type MetricEntry = z.input<typeof MetricEntrySchema>;
 
-export const LLMDeleteMetricSchema = z.object({
-  metric: z.string(),
-  date: z.string(),
-});
-
-export type LLMDeleteMetric = z.infer<typeof LLMDeleteMetricSchema>;
+export type MetricKey = Pick<MetricEntry, "metric" | "date">;
 
 export type PeriodStats = {
   avg: number;

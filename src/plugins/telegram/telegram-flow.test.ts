@@ -228,6 +228,7 @@ describe("Telegram Message Flow", () => {
       });
       try {
         await h.container.db.insertInto("memories").values({ id: 1, text: "Forget" }).execute();
+        await h.container.metrics.record([{ ...key, value: 4, source: "other" }]);
         await handleMessage(h.createCtx(), h.deps);
         expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
           {
@@ -238,7 +239,7 @@ describe("Telegram Message Flow", () => {
           {
             type: "tool_result",
             tool_use_id: "tu_2",
-            content: "deleted mood 2026-01-01\nnot found: energy 2026-01-01",
+            content: "deleted mood 2026-01-01 across 2 sources\nnot found: energy 2026-01-01",
           },
           { type: "tool_result", tool_use_id: "tu_3", content: "deleted #1\nnot found: #99" },
           {
@@ -250,7 +251,7 @@ describe("Telegram Message Flow", () => {
         ]);
         expect(await h.container.db.selectFrom("metrics").selectAll().execute()).toEqual([]);
         expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
-        expect(h.mockApi.sent[0].text).toBe("Removed what I found.\n\n_3 changes saved, 3 failed_");
+        expect(h.mockApi.sent[0].text).toBe("Removed what I found.\n\n_4 changes saved, 3 failed_");
       } finally {
         await h.cleanup();
       }

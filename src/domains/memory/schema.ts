@@ -31,14 +31,6 @@ export const CreateMemoryInputSchema = z.object({
   original: z.string().nullable().optional(),
 });
 
-export const LLMCreateMemorySchema = z.object({
-  date: z.string().nullable().optional(),
-  text: z.string(),
-  tags: z.array(z.string()).optional(),
-  externalId: z.string().nullable().optional(),
-  original: z.string().nullable().optional(),
-});
-
 export type Memory = z.output<typeof MemorySchema>;
 
 export type CategorizedMemories = {
@@ -48,7 +40,7 @@ export type CategorizedMemories = {
   general: Memory[];
 };
 export type CreateMemoryInput = z.input<typeof CreateMemoryInputSchema>;
-export type LLMCreateMemory = z.infer<typeof LLMCreateMemorySchema>;
+export type NewMemory = Omit<CreateMemoryInput, "source" | "sourcePluginId">;
 
 export const parseMemory = parseToResult(MemorySchema);
 export const parseMemoryInput = parseToResult(CreateMemoryInputSchema);

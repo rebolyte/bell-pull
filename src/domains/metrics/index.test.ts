@@ -59,24 +59,22 @@ describe("Metrics Domain", () => {
 
     it("handles empty array", async () => {
       const result = await metrics.record([]);
-      expect(result._unsafeUnwrap()).toEqual({ recorded: 0 });
+      expect(result._unsafeUnwrap()).toEqual({ recorded: 0, entries: [] });
     });
 
-    it("returns recorded count", async () => {
-      const result = await metrics.record([
-        { date: "2024-06-15", metric: "steps", value: 1, source: "a" },
-        { date: "2024-06-16", metric: "steps", value: 2, source: "a" },
-      ]);
-      expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
-    });
+    it("returns and persists the last entry for each date, metric and source", async () => {
+      const first = { date: "2024-06-15", metric: "steps", value: 1, source: "a" };
+      const other = { ...first, value: 3, source: "b" };
+      const correction = { ...first, value: 2 };
+      const result = await metrics.record([first, other, correction]);
 
-    it("counts unique keys when batch has duplicates", async () => {
-      const result = await metrics.record([
-        { date: "2024-06-15", metric: "steps", value: 1, source: "a" },
-        { date: "2024-06-15", metric: "steps", value: 2, source: "a" },
-        { date: "2024-06-15", metric: "steps", value: 3, source: "b" },
-      ]);
-      expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
+      expect(result._unsafeUnwrap()).toEqual({ recorded: 2, entries: [other, correction] });
+      const rows = await harness.db
+        .selectFrom("metrics")
+        .select(["date", "metric", "value", "source"])
+        .orderBy("source")
+        .execute();
+      expect(rows).toEqual([correction, other]);
     });
 
     it("upserts within a multi-row batch", async () => {
@@ -87,7 +85,7 @@ describe("Metrics Domain", () => {
         { date: "2024-06-15", metric: "steps", value: 9, unit: "n", source: "a" },
         { date: "2024-06-16", metric: "steps", value: 2, source: "a" },
       ]);
-      expect(result._unsafeUnwrap()).toEqual({ recorded: 2 });
+      expect(result._unsafeUnwrap().recorded).toBe(2);
 
       const rows = await harness.db.selectFrom("metrics").selectAll().orderBy("date").execute();
       expect(rows).toHaveLength(2);
@@ -253,11 +251,12 @@ describe("Metrics Domain", () => {
       const result = await metrics.deleteMetrics([
         { metric: "nope", date: "2024-06-15" },
         { metric: "mood", date: "2024-06-15" },
+        { metric: "mood", date: "2024-06-15" },
       ]);
 
       expect(result._unsafeUnwrap()).toEqual([
-        { metric: "nope", date: "2024-06-15", status: "not_found" },
-        { metric: "mood", date: "2024-06-15", status: "deleted" },
+        { metric: "nope", date: "2024-06-15", status: "not_found", deleted: 0 },
+        { metric: "mood", date: "2024-06-15", status: "deleted", deleted: 2 },
       ]);
       expect(await harness.db.selectFrom("metrics").selectAll().execute()).toHaveLength(0);
     });

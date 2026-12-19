@@ -32,9 +32,6 @@ const deleteInput = z.strictObject({
     .min(1),
 });
 
-const metricKey = (entry: { metric: string; date: string }) =>
-  JSON.stringify([entry.metric, entry.date]);
-
 export const metricsTools = [
   defineTool({
     name: "record_metrics",
@@ -48,11 +45,10 @@ export const metricsTools = [
         source: pluginConfig?.pluginName ?? "conversation",
         sourcePluginId: pluginConfig?.id,
       }));
-      const entries = R.uniqueBy(readings.toReversed(), metricKey).toReversed();
-      const result = await metrics.record(entries);
+      const result = await metrics.record(readings);
       if (result.isErr())
-        return databaseFailure(log, result.error, "nothing was recorded", entries.length);
-      const lines = entries.map(
+        return databaseFailure(log, result.error, "nothing was recorded", readings.length);
+      const lines = result.value.entries.map(
         (e) => `recorded ${e.metric} ${e.date}: ${e.value}${e.unit ? ` ${e.unit}` : ""}`,
       );
       return report(lines, result.value.recorded);
@@ -61,18 +57,20 @@ export const metricsTools = [
   defineTool({
     name: "delete_metrics",
     description:
-      "Delete recorded metric entries. Call when the user asks to remove or discard a recorded metric value. Both the metric name and the date are required.",
+      "Delete recorded metric entries across all sources for a given name and date. Call only when the user asks to remove a recorded metric value.",
     schema: deleteInput,
     async execute(input, { metrics, log }) {
-      const targets = R.uniqueBy(input.metrics, metricKey);
-      const result = await metrics.deleteMetrics(targets);
+      const result = await metrics.deleteMetrics(input.metrics);
       if (result.isErr())
-        return databaseFailure(log, result.error, "nothing was deleted", targets.length);
-      const lines = result.value.map(({ metric, date, status }) =>
-        status === "deleted" ? `deleted ${metric} ${date}` : `not found: ${metric} ${date}`,
-      );
-      const changed = result.value.filter((r) => r.status === "deleted").length;
-      return report(lines, changed, result.value.length - changed);
+        return databaseFailure(log, result.error, "nothing was deleted", input.metrics.length);
+      const lines = result.value.map(({ metric, date, deleted }) => {
+        if (deleted === 0) return `not found: ${metric} ${date}`;
+        if (deleted === 1) return `deleted ${metric} ${date}`;
+        return `deleted ${metric} ${date} across ${deleted} sources`;
+      });
+      const changed = R.sumBy(result.value, (entry) => entry.deleted);
+      const failed = result.value.filter((entry) => entry.deleted === 0).length;
+      return report(lines, changed, failed);
     },
   }),
 ];

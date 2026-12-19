@@ -4,9 +4,10 @@ import { okAsync, Result, ResultAsync } from "neverthrow";
 import { sql } from "kysely";
 import {
   type CategorizedMemories,
-  type LLMCreateMemory,
+  type NewMemory,
   type Memory,
   parseMemory,
+  toInsert,
 } from "./schema.ts";
 import { toFtsQuery } from "./fts.ts";
 import { type AppError, dbError } from "../../errors.ts";
@@ -253,7 +254,7 @@ const formatCategorizedMemoriesForPrompt = (categorized: CategorizedMemories) =>
 
 export type SavedMemory = { id: number; text: string; date: string | null };
 
-export type CreateMemoriesResult = { saved: SavedMemory[]; skipped: LLMCreateMemory[] };
+export type CreateMemoriesResult = { saved: SavedMemory[]; skipped: NewMemory[] };
 
 export type MemoryEdit = { id: number; text?: string; date?: string | null };
 
@@ -264,13 +265,13 @@ export type DeleteMemoryResult = { id: number; status: "deleted" | "not_found" }
 const dedupeKey = (date: string | null | undefined, text: string) =>
   JSON.stringify([date ?? null, text]);
 
-const findSkipped = (inputs: LLMCreateMemory[], inserted: SavedMemory[]): LLMCreateMemory[] => {
+const findSkipped = (inputs: NewMemory[], inserted: SavedMemory[]): NewMemory[] => {
   const insertedKeys = new Set(inserted.map((m) => dedupeKey(m.date, m.text)));
   return inputs.filter((m) => !insertedKeys.has(dedupeKey(m.date, m.text)));
 };
 
-const splitInBatchRepeats = (inputs: LLMCreateMemory[]) => {
-  const isFirst = (m: LLMCreateMemory, i: number) =>
+const splitInBatchRepeats = (inputs: NewMemory[]) => {
+  const isFirst = (m: NewMemory, i: number) =>
     inputs.findIndex((o) => dedupeKey(o.date, o.text) === dedupeKey(m.date, m.text)) === i;
   return {
     firsts: inputs.filter(isFirst),
@@ -281,20 +282,17 @@ const splitInBatchRepeats = (inputs: LLMCreateMemory[]) => {
 const createMemories =
   ({ db, log }: MemoryDeps) =>
   (
-    memories: LLMCreateMemory[],
+    memories: NewMemory[],
     pluginConfig?: PluginConfig,
   ): ResultAsync<CreateMemoriesResult, AppError> => {
     if (R.isEmpty(memories)) return okAsync({ saved: [], skipped: [] });
 
-    const toRow = (m: LLMCreateMemory) => ({
-      date: m.date ?? null,
-      text: m.text,
-      source: pluginConfig?.pluginName ?? null,
-      sourcePluginId: pluginConfig?.id ?? null,
-      tags: m.tags ? JSON.stringify(m.tags) : null,
-      externalId: m.externalId ?? null,
-      original: m.original ?? null,
-    });
+    const toRow = (memory: NewMemory) =>
+      toInsert({
+        ...memory,
+        source: pluginConfig?.pluginName,
+        sourcePluginId: pluginConfig?.id,
+      });
 
     const [withExtId, allWithoutExtId] = R.partition(memories, (m) => !!m.externalId);
     const { firsts: withoutExtId, repeats } = splitInBatchRepeats(allWithoutExtId);
@@ -333,7 +331,7 @@ const createMemories =
             .returning(["id", "text", "date"])
             .execute();
 
-    const insertWithoutExtId = (toInsert: LLMCreateMemory[]): Promise<SavedMemory[]> =>
+    const insertWithoutExtId = (toInsert: NewMemory[]): Promise<SavedMemory[]> =>
       R.isEmpty(toInsert)
         ? Promise.resolve([])
         : db

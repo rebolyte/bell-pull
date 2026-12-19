@@ -1,7 +1,7 @@
 import * as R from "remeda";
 import { okAsync, Result, ResultAsync } from "neverthrow";
 import {
-  type LLMDeleteMetric,
+  type MetricKey,
   type Metric,
   type MetricEntry,
   parseMetric,
@@ -14,12 +14,18 @@ import { sql } from "kysely";
 
 type MetricsDeps = Deps<"db" | "log">;
 
-export type RecordMetricsResult = { recorded: number };
+export type RecordMetricsResult = { recorded: number; entries: MetricEntry[] };
+
+const lastEntryPerSource = (entries: MetricEntry[]) =>
+  R.uniqueBy(entries.toReversed(), (entry) =>
+    JSON.stringify([entry.date, entry.metric, entry.source]),
+  ).toReversed();
 
 const record =
   ({ db, log }: MetricsDeps) =>
-  (entries: MetricEntry[]): ResultAsync<RecordMetricsResult, AppError> => {
-    if (R.isEmpty(entries)) return okAsync({ recorded: 0 });
+  (input: MetricEntry[]): ResultAsync<RecordMetricsResult, AppError> => {
+    if (R.isEmpty(input)) return okAsync({ recorded: 0, entries: [] });
+    const entries = lastEntryPerSource(input);
 
     return ResultAsync.fromPromise(
       db
@@ -45,11 +51,8 @@ const record =
         .execute(),
       dbError("Failed to record metrics"),
     ).map(() => {
-      const recorded = R.uniqueBy(entries, (e) =>
-        JSON.stringify([e.date, e.metric, e.source]),
-      ).length;
-      log.info`Recorded ${recorded} metrics`;
-      return { recorded };
+      log.info`Recorded ${entries.length} metrics`;
+      return { recorded: entries.length, entries };
     });
   };
 
@@ -160,14 +163,15 @@ const formatTrendsForPrompt = (trendSummaries: TrendSummary[]): string => {
     .join("\n");
 };
 
-export type DeleteMetricResult = { metric: string; date: string; status: "deleted" | "not_found" };
+export type DeleteMetricResult = MetricKey & { status: "deleted" | "not_found"; deleted: number };
 
-const metricKey = (e: { metric: string; date: string }) => JSON.stringify([e.metric, e.date]);
+const metricKey = (e: MetricKey) => JSON.stringify([e.metric, e.date]);
 
 const deleteMetrics =
   ({ db, log }: MetricsDeps) =>
-  (entries: LLMDeleteMetric[]): ResultAsync<DeleteMetricResult[], AppError> => {
-    if (R.isEmpty(entries)) return okAsync([]);
+  (input: MetricKey[]): ResultAsync<DeleteMetricResult[], AppError> => {
+    if (R.isEmpty(input)) return okAsync([]);
+    const entries = R.uniqueBy(input, metricKey);
 
     return ResultAsync.fromPromise(
       db
@@ -179,19 +183,12 @@ const deleteMetrics =
         .execute(),
       dbError("Failed to delete metrics"),
     ).map((rows) => {
-      const deleted = new Set(rows.map(metricKey));
-      const results = entries.map(
-        (e): DeleteMetricResult => ({
-          metric: e.metric,
-          date: e.date,
-          status: deleted.has(metricKey(e)) ? "deleted" : "not_found",
-        }),
-      );
-      log.info`Deleted metrics: ${results
-        .filter((r) => r.status === "deleted")
-        .map((r) => r.metric)
-        .join(", ")}`;
-      return results;
+      const counts = R.countBy(rows, metricKey);
+      log.info`Deleted ${rows.length} metrics`;
+      return entries.map((entry): DeleteMetricResult => {
+        const deleted = counts[metricKey(entry)] ?? 0;
+        return { ...entry, deleted, status: deleted > 0 ? "deleted" : "not_found" };
+      });
     });
   };
 
