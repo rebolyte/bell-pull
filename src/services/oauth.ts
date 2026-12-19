@@ -30,6 +30,8 @@ type PendingAuth = {
 
 const PENDING_AUTH_TTL_MS = 10 * 60 * 1000;
 
+const pendingAuths = new Map<string, PendingAuth>();
+
 export const registerOAuthRoutes = (
   apps: ServerApps,
   pluginName: string,
@@ -38,8 +40,6 @@ export const registerOAuthRoutes = (
 ): void => {
   const { createClient, scopes, createAuthorizationURL } = oauth;
   const basePath = `/oauth/${pluginName}`;
-
-  let pending: PendingAuth | null = null;
 
   const authorize: Handler<HonoEnv> = async (c) => {
     const config = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
@@ -57,7 +57,12 @@ export const registerOAuthRoutes = (
 
     const state = generateState();
     const codeVerifier = generateCodeVerifier();
-    pending = { state, codeVerifier, redirectUri, expiresAt: Date.now() + PENDING_AUTH_TTL_MS };
+    pendingAuths.set(pluginName, {
+      state,
+      codeVerifier,
+      redirectUri,
+      expiresAt: Date.now() + PENDING_AUTH_TTL_MS,
+    });
 
     const url = createAuthorizationURL
       ? createAuthorizationURL(oauthClient, state, codeVerifier, scopes)
@@ -73,12 +78,13 @@ export const registerOAuthRoutes = (
       return c.text("Missing OAuth parameters", 400);
     }
 
+    const pending = pendingAuths.get(pluginName);
     if (!pending || pending.state !== stateParam || pending.expiresAt < Date.now()) {
       return c.text("Invalid or expired state", 400);
     }
 
     const { codeVerifier, redirectUri } = pending;
-    pending = null;
+    pendingAuths.delete(pluginName);
 
     const configResult = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
 
