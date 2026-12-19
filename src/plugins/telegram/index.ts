@@ -12,22 +12,19 @@ import { MEMORY_TAGS } from "../../domains/memory/index.ts";
 import { METRIC_TAGS } from "../../domains/metrics/index.ts";
 import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
 import { configSchema, resolvePrompts, type TelegramConfig } from "./schema.ts";
-import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
+import { extractContext, handleBotError, onlyChat, sendAndStoreMessage } from "./lib.ts";
 import { stripTags } from "../../utils/string.ts";
-import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
 const stripAllTags = stripTags([...MEMORY_TAGS, ...METRIC_TAGS]);
 
 export type BotDeps = Deps<
-  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
-> & {
-  retry?: RetryFn;
-};
+  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins" | "telegram"
+>;
 
 export const handleStartCommand = async (
   ctx: CommandContext<Context>,
-  { config, log, messages: messagesDomain, retry = withRetry() }: BotDeps,
+  { config, log, messages: messagesDomain, telegram: { retry } }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
   const welcomeMessage =
@@ -46,7 +43,7 @@ export const handleStartCommand = async (
 
 export const handleHelpCommand = async (
   ctx: CommandContext<Context>,
-  { config, log, messages: messagesDomain, retry = withRetry() }: BotDeps,
+  { config, log, messages: messagesDomain, telegram: { retry } }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
   const helpMessage =
@@ -73,7 +70,7 @@ export const handleMessage = async (
     metrics,
     messages: messagesDomain,
     plugins,
-    retry = withRetry(),
+    telegram: { retry },
   }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
@@ -162,7 +159,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   name: "telegram",
   configSchema,
   init: (apps, container) => {
-    const bot = makeBot({ config: container.config });
+    const bot = container.telegram.makeBot({ config: container.config });
 
     bot.use(onlyChat({ chatId: container.config.TELEGRAM_CHAT_ID, log: container.log }));
     bot.command("start", (ctx) => handleStartCommand(ctx, container));
@@ -181,7 +178,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
       fields: ["briefingPrompt"],
       schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
       run: (container, _job) => {
-        const bot = makeBot({ config: container.config });
+        const bot = container.telegram.makeBot({ config: container.config });
         return sendDailyBriefing(bot, container).map((chunks) => ({
           sent: chunks.length,
         }));

@@ -1,12 +1,14 @@
 import type { Context, Filter } from "grammy";
 import { createTestDb } from "../../src/utils/harness.ts";
 import { bootstrap } from "../../src/container.ts";
-import type { Container, Services } from "../../src/types/index.ts";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { Container, TelegramRuntime } from "../../src/types/index.ts";
 import type { Database } from "../../src/services/database.ts";
 import type { AppConfig } from "../../src/services/config.ts";
 import { makeLlmService } from "../../src/services/llm.ts";
 import type { BotDeps } from "../../src/plugins/telegram/index.ts";
 import { withRetry } from "../../src/utils/retry.ts";
+import { makeBot } from "../../src/plugins/telegram/lib.ts";
 import { testConfig } from "./config.ts";
 import {
   createMockAnthropic,
@@ -35,32 +37,39 @@ export type TestHarness = {
   cleanup: () => Promise<void>;
 };
 
+export const buildTestContainer = (parts: {
+  db: Database;
+  config: AppConfig;
+  anthropic: Anthropic;
+  telegram: TelegramRuntime;
+}): Container =>
+  bootstrap({
+    config: parts.config,
+    db: parts.db,
+    log: silentLogger,
+    llm: makeLlmService(parts.config, silentLogger, { anthropic: parts.anthropic }),
+    telegram: parts.telegram,
+  });
+
 export const createTestHarness = async (opts: TestContainerOptions = {}): Promise<TestHarness> => {
   const db = opts.db ?? (await createTestDb());
   const config = { ...testConfig, ...opts.config };
   const mockAnthropic = createMockAnthropic(opts.anthropic);
   const mockApi = createMockTelegramApi(opts.telegram);
-
-  const services: Services = {
-    config,
-    db,
-    log: silentLogger,
-    llm: makeLlmService(config, silentLogger, {
-      anthropic: mockAnthropic.client,
-    }),
-  };
-
-  const container = bootstrap(services);
-
   const fastRetry = withRetry({ attempts: 3, delayMs: 10 });
 
-  const deps: BotDeps = { ...container, retry: fastRetry };
+  const container = buildTestContainer({
+    db,
+    config,
+    anthropic: mockAnthropic.client,
+    telegram: { makeBot, retry: fastRetry },
+  });
 
   return {
     container,
     mockAnthropic,
     mockApi,
-    deps,
+    deps: container,
     createCtx: (ctxOpts) =>
       createMockGrammyContext(mockApi, ctxOpts) as unknown as Filter<Context, "message">,
     cleanup: () => db.destroy(),

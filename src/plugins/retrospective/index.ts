@@ -5,7 +5,7 @@ import type { Bot } from "grammy";
 import type { Deps, Plugin } from "../../types/index.ts";
 import { type AppError, appError } from "../../errors.ts";
 import { cron, textarea } from "../../services/config-schema.ts";
-import { makeBot, sendAndStoreMessage } from "../telegram/lib.ts";
+import { sendAndStoreMessage } from "../telegram/lib.ts";
 import { configSchema as telegramConfigSchema, resolvePrompts } from "../telegram/schema.ts";
 import { DEFAULT_RETRO_PROMPT, makeRetroPrompt } from "./prompt.ts";
 
@@ -21,7 +21,9 @@ const configSchema = z.object({
 
 type RetroConfig = z.infer<typeof configSchema>;
 
-type RetroDeps = Deps<"config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins">;
+type RetroDeps = Deps<
+  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins" | "telegram"
+>;
 
 export const sendWeeklyRetrospective = (
   bot: Bot,
@@ -83,6 +85,7 @@ export const sendWeeklyRetrospective = (
             content,
             messagesDomain: messages,
             config,
+            retry: container.telegram.retry,
           }),
         );
     });
@@ -98,7 +101,7 @@ export const retrospectivePlugin: Plugin<RetroConfig, RetroDeps> = {
       schedule: config?.["retrospective-weekly-schedule"] ?? "0 18 * * 0",
       fields: ["retroPrompt"],
       run: (container, _job) => {
-        const bot = makeBot({ config: container.config });
+        const bot = container.telegram.makeBot({ config: container.config });
         return sendWeeklyRetrospective(bot, container).map((chunks) => ({
           sent: chunks.length,
         }));
