@@ -1,6 +1,5 @@
-import { Hono } from "hono";
+import type { Handler } from "hono";
 import * as z from "zod";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { generateCodeVerifier, generateState } from "arctic";
 import { DateTime } from "luxon";
 import { errAsync, ResultAsync } from "neverthrow";
@@ -22,8 +21,17 @@ const getBaseUrl = (req: Request): string => {
 
 export type OAuthDeps = Deps<"config" | "log" | "plugins">;
 
-const mountOAuthRoutes = (
-  app: Hono<HonoEnv>,
+type PendingAuth = {
+  state: string;
+  codeVerifier: string;
+  redirectUri: string;
+  expiresAt: number;
+};
+
+const PENDING_AUTH_TTL_MS = 10 * 60 * 1000;
+
+export const registerOAuthRoutes = (
+  apps: ServerApps,
   pluginName: string,
   oauth: OAuthSetup,
   container: OAuthDeps,
@@ -31,10 +39,9 @@ const mountOAuthRoutes = (
   const { createClient, scopes, createAuthorizationURL } = oauth;
   const basePath = `/oauth/${pluginName}`;
 
-  // User clicks Connect → /oauth/{name}/authorize
-  // -> reads clientId/clientSecret from stored config
-  // -> redirects to provider
-  app.get(`${basePath}/authorize`, async (c) => {
+  let pending: PendingAuth | null = null;
+
+  const authorize: Handler<HonoEnv> = async (c) => {
     const config = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
 
     if (config.isErr()) {
@@ -50,47 +57,28 @@ const mountOAuthRoutes = (
 
     const state = generateState();
     const codeVerifier = generateCodeVerifier();
-
-    setCookie(c, "oauth_state", state, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "Lax",
-      maxAge: 600,
-      path: "/",
-    });
-    setCookie(c, "oauth_verifier", codeVerifier, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "Lax",
-      maxAge: 600,
-      path: "/",
-    });
+    pending = { state, codeVerifier, redirectUri, expiresAt: Date.now() + PENDING_AUTH_TTL_MS };
 
     const url = createAuthorizationURL
       ? createAuthorizationURL(oauthClient, state, codeVerifier, scopes)
       : oauthClient.createAuthorizationURL(state, codeVerifier, scopes);
     return c.redirect(url.toString());
-  });
+  };
 
-  // OAuth client callback → /oauth/{name}/callback
-  // -> exchanges code for tokens
-  // -> merges tokens into existing config, saves
-  app.get(`${basePath}/callback`, async (c) => {
+  const callback: Handler<HonoEnv> = async (c) => {
     const code = c.req.query("code");
     const stateParam = c.req.query("state");
-    const storedState = getCookie(c, "oauth_state");
-    const codeVerifier = getCookie(c, "oauth_verifier");
 
-    deleteCookie(c, "oauth_state", { path: "/" });
-    deleteCookie(c, "oauth_verifier", { path: "/" });
-
-    if (!code || !stateParam || !storedState || !codeVerifier) {
+    if (!code || !stateParam) {
       return c.text("Missing OAuth parameters", 400);
     }
 
-    if (stateParam !== storedState) {
-      return c.text("Invalid state parameter", 400);
+    if (!pending || pending.state !== stateParam || pending.expiresAt < Date.now()) {
+      return c.text("Invalid or expired state", 400);
     }
+
+    const { codeVerifier, redirectUri } = pending;
+    pending = null;
 
     const configResult = await container.plugins.requireConfig(pluginName, oauthClientConfigSchema);
 
@@ -100,10 +88,6 @@ const mountOAuthRoutes = (
 
     const existingConfig = configResult.value.config;
     const { clientId, clientSecret } = existingConfig;
-
-    const redirectUri = `${
-      container.config.PUBLIC_URL ?? getBaseUrl(c.req.raw)
-    }${basePath}/callback`;
     const oauthClient = createClient(clientId, clientSecret, redirectUri);
 
     try {
@@ -136,17 +120,18 @@ const mountOAuthRoutes = (
       container.log.error`OAuth token exchange failed: ${e}`;
       return c.text("OAuth authorization failed", 400);
     }
-  });
-};
+  };
 
-export const registerOAuthRoutes = (
-  apps: ServerApps,
-  pluginName: string,
-  oauth: OAuthSetup,
-  container: OAuthDeps,
-): void => {
-  mountOAuthRoutes(apps.public, pluginName, oauth, container);
-  mountOAuthRoutes(apps.admin, pluginName, oauth, container);
+  // User clicks Connect → /oauth/{name}/authorize
+  // -> reads clientId/clientSecret from stored config
+  // -> redirects to provider
+  apps.admin.get(`${basePath}/authorize`, authorize);
+
+  // OAuth client callback → /oauth/{name}/callback
+  // -> exchanges code for tokens
+  // -> merges tokens into existing config, saves
+  apps.public.get(`${basePath}/callback`, callback);
+  apps.admin.get(`${basePath}/callback`, callback);
 };
 
 export type OAuthTokens = {
