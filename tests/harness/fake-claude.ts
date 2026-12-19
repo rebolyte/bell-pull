@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type Anthropic from "@anthropic-ai/sdk";
+import { DEFAULT_INTAKE_PROMPT } from "../../src/plugins/telegram/prompt.ts";
 import {
   makeMessageResponse,
   makeTextBlock,
@@ -7,35 +8,40 @@ import {
   makeToolUseBlock,
   type StreamRequest,
 } from "../fixtures/mocks.ts";
-import type { ParsedTurn, ScriptedMessage } from "./script.ts";
-import { matches, render, says, user, type Step } from "./steps.ts";
+import { matches, render, says, user, type Response, type Step, type Turn } from "./script.ts";
 
-type Block = Anthropic.Messages.ContentBlock;
+type Message = StreamRequest["messages"][number];
 
-type Previous = {
+type Round = {
   request: StreamRequest;
-  content: Block[];
-  callIds: string[];
-  scripted: ScriptedMessage;
+  content: Anthropic.ContentBlock[];
+  ids: string[];
+  response: Response;
 };
 
-type ActiveTurn = {
-  script: ParsedTurn;
+type Active = {
+  turn: Turn;
   cached: boolean;
   requests: number;
-  next: number;
   first?: StreamRequest;
-  previous?: Previous;
+  last?: Round;
   lines: string[];
-  violations: string[];
+  problems: string[];
 };
 
-export type TurnReport = { lines: string[]; violations: string[] };
-
-export type Saw = { history: Step[]; memories: string[]; omitted: number };
+export type Saw = {
+  history: Step[];
+  memories: string[];
+  omitted: number;
+  metrics: string[];
+  today: string;
+  intake: boolean;
+};
 
 export const SENDER = "TestUser";
+const PREFIX = `${SENDER} says: `;
 const PLACEHOLDERS = ["[Conversation continues]", "[Please continue]"];
+const EPHEMERAL = { type: "ephemeral" };
 
 const textOf = (content: unknown): string =>
   typeof content === "string"
@@ -44,191 +50,158 @@ const textOf = (content: unknown): string =>
       ? content.map((b) => (b?.type === "text" ? b.text : JSON.stringify(b))).join("")
       : JSON.stringify(content);
 
-const quote = (s: string) => JSON.stringify(s);
-
-const shape = (message: unknown): string => {
-  const { role, content } = (message ?? {}) as { role?: string; content?: unknown };
-  const kinds = Array.isArray(content) ? content.map((b) => b?.type).join(", ") : typeof content;
-  return `${role} [${kinds}]`;
+const shape = (m: unknown): string => {
+  const { role, content } = (m ?? {}) as Message;
+  return `${role} [${Array.isArray(content) ? content.map((b) => b.type).join(", ") : typeof content}]`;
 };
 
-const systemOf = (request: StreamRequest) => request.system ?? "";
+const lines = (system: string, pattern: RegExp) => [...system.matchAll(pattern)].map((m) => m[1]);
 
-const parseHistory = (request: StreamRequest): Step[] =>
-  request.messages.slice(0, -1).map((m) => {
-    const text = textOf(m.content);
-    if (m.role === "assistant") return says(text);
-    const prefix = `${SENDER} says: `;
-    return user(text.startsWith(prefix) ? text.slice(prefix.length) : text);
-  });
-
-const parseMemories = (system: string): string[] =>
-  [...system.matchAll(/^- (?:\d{4}-\d{2}-\d{2} )?\[ID: \d+\] - (.*)$/gm)].map((m) => m[1]);
-
-const parseOmitted = (system: string): number =>
-  Number(system.match(/Stored but not listed here: (\d+)/)?.[1] ?? 0);
+const describe = (request: StreamRequest): Saw => {
+  const system = request.system ?? "";
+  return {
+    history: request.messages.slice(0, -1).map((m) => {
+      const text = textOf(m.content);
+      return m.role === "assistant" ? says(text) : user(text.replace(PREFIX, ""));
+    }),
+    memories: lines(system, /^- (?:\d{4}-\d{2}-\d{2} )?\[ID: \d+\] - (.*)$/gm),
+    omitted: Number(system.match(/Stored but not listed here: (\d+)/)?.[1] ?? 0),
+    metrics: lines(system, /^- (\S+ \(\d+ entries\))$/gm),
+    today: system.match(/Today's date is (\S+)/)?.[1] ?? "",
+    intake: system.includes(DEFAULT_INTAKE_PROMPT),
+  };
+};
 
 export const makeFakeClaude = () => {
-  let turn: ActiveTurn | null = null;
+  let turn: Active | null = null;
   let sawRequest: StreamRequest | null = null;
   let toolIds = 0;
   const stray: string[] = [];
 
-  const violate = (t: ActiveTurn | null, message: string) =>
-    t ? t.violations.push(message) : stray.push(message);
-
-  const checkFirst = (t: ActiveTurn, request: StreamRequest) => {
-    const { user: text } = t.script;
-    if (text !== undefined) {
+  const checkRequest = (t: Active, request: StreamRequest) => {
+    const problem = (message: string) => t.problems.push(message);
+    if (t.cached && !isDeepStrictEqual(request.cache_control, EPHEMERAL)) {
+      problem("request is not cached (cache_control ephemeral missing)");
+    }
+    if (!t.first) {
+      const expected = t.turn.user === undefined ? undefined : `${PREFIX}${t.turn.user}`;
       const last = request.messages.at(-1);
-      const expected = `${SENDER} says: ${text}`;
-      if (last?.role !== "user" || last.content !== expected) {
-        t.violations.push(
-          `last message to Claude was ${JSON.stringify(last)}, expected user message ${quote(expected)}`,
+      if (expected && (last?.role !== "user" || last.content !== expected)) {
+        problem(
+          `last message to Claude was ${JSON.stringify(last)}, expected ${JSON.stringify(expected)}`,
         );
       }
+      for (const m of request.messages.slice(0, -1)) {
+        const text = textOf(m.content);
+        if (typeof m.content !== "string")
+          problem(`history message is not plain text: ${shape(m)}`);
+        else if (m.role === "user" && !text.startsWith(PREFIX) && !PLACEHOLDERS.includes(text)) {
+          problem(`history user message lacks "${PREFIX}": ${JSON.stringify(text)}`);
+        }
+      }
+      return [];
     }
-    for (const m of request.messages.slice(0, -1)) {
-      const content = textOf(m.content);
-      const attributed = content.startsWith(`${SENDER} says: `) || PLACEHOLDERS.includes(content);
-      if (typeof m.content !== "string")
-        t.violations.push(`history message is not plain text: ${JSON.stringify(m)}`);
-      else if (m.role === "user" && !attributed)
-        t.violations.push(`history user message lacks "${SENDER} says: ": ${quote(content)}`);
-    }
-    if (t.cached && !isDeepStrictEqual(request.cache_control, { type: "ephemeral" })) {
-      t.violations.push("request is not cached (cache_control ephemeral missing)");
-    }
-  };
+    if (request.system !== t.first.system) problem("system prompt changed between rounds");
+    if (!isDeepStrictEqual(request.tools, t.first.tools)) problem("tools changed between rounds");
 
-  const checkLater = (t: ActiveTurn, request: StreamRequest, previous: Previous): string[] => {
-    const first = t.first!;
-    if (!isDeepStrictEqual(systemOf(request), systemOf(first)))
-      t.violations.push("system prompt changed between rounds");
-    if (!isDeepStrictEqual(request.tools, first.tools))
-      t.violations.push("tools changed between rounds");
-    if (t.cached && !isDeepStrictEqual(request.cache_control, { type: "ephemeral" })) {
-      t.violations.push("request is not cached (cache_control ephemeral missing)");
-    }
-
-    const replayed = [
-      ...previous.request.messages,
-      { role: "assistant", content: previous.content },
-    ];
-    const earlier = request.messages.slice(0, replayed.length);
-    const drift = replayed.findIndex((m, i) => !isDeepStrictEqual(m, earlier[i]));
+    const { last } = t;
+    const sent = [...last!.request.messages, { role: "assistant", content: last!.content }];
+    const drift = sent.findIndex((m, i) => !isDeepStrictEqual(m, request.messages[i]));
     if (drift !== -1) {
-      t.violations.push(
-        `message #${drift + 1} was not replayed exactly (assistant blocks, thinking included, must come back unchanged): expected ${shape(replayed[drift])}, got ${shape(earlier[drift])}`,
+      problem(
+        `message #${drift + 1} was not replayed exactly (thinking included): expected ${shape(sent[drift])}, got ${shape(request.messages[drift])}`,
       );
     }
-
-    const tail = request.messages.slice(replayed.length);
-    const results = tail.at(-1);
-    if (tail.length !== 1 || results?.role !== "user" || !Array.isArray(results.content)) {
-      t.violations.push(
-        `after tool calls, expected one user message of tool results, got ${JSON.stringify(tail)}`,
+    const tail = request.messages.slice(sent.length);
+    const content = tail[0]?.content;
+    if (tail.length !== 1 || tail[0].role !== "user" || !Array.isArray(content)) {
+      problem(
+        `after tool calls, expected one user message of tool results, got ${tail.map(shape).join(", ")}`,
       );
       return [];
     }
-    const blocks = results.content.filter((b) => b.type === "tool_result");
-    if (blocks.length !== results.content.length)
-      t.violations.push("tool result message holds blocks that are not tool_result");
-    const ids = blocks.map((b) => b.tool_use_id);
-    const missing = previous.callIds.filter((id) => !ids.includes(id));
-    for (const id of missing)
-      t.violations.push(
-        `no tool_result for ${id} (${render(previous.scripted.calls[previous.callIds.indexOf(id)])})`,
+    const results = (content as Anthropic.ToolResultBlockParam[]).filter(
+      (b) => b.type === "tool_result",
+    );
+    const ids = results.map((b) => b.tool_use_id);
+    last!.ids
+      .filter((id) => !ids.includes(id))
+      .forEach((id) =>
+        problem(
+          `no tool_result for ${id} (${render(last!.response.calls[last!.ids.indexOf(id)])})`,
+        ),
       );
-    const extra = ids.filter((id) => !previous.callIds.includes(id));
-    for (const id of extra) t.violations.push(`tool_result for unknown call ${id}`);
-    if (!missing.length && !extra.length && !isDeepStrictEqual(ids, previous.callIds)) {
-      t.violations.push(
-        `tool results out of order: expected ${previous.callIds.join(", ")} but got ${ids.join(", ")}`,
-      );
+    ids
+      .filter((id) => !last!.ids.includes(id))
+      .forEach((id) => problem(`tool_result for unknown call ${id}`));
+    if (
+      ids.every((id) => last!.ids.includes(id)) &&
+      ids.length === last!.ids.length &&
+      !isDeepStrictEqual(ids, last!.ids)
+    ) {
+      problem(`tool results out of order: expected ${last!.ids.join(", ")}, got ${ids.join(", ")}`);
     }
-
-    return blocks.map((b, i) => {
-      const content = textOf(b.content);
-      const expected = previous.scripted.gets[i];
-      if (expected && !b.is_error && matches(expected.match, content)) return render(expected);
-      return `gets(${quote(content)})${b.is_error ? " [is_error]" : ""}`;
+    return results.map((b, i) => {
+      const text = textOf(b.content);
+      const expected = last!.response.gets[i];
+      if (expected && matches(expected, text, !!b.is_error)) return render(expected);
+      return `${b.is_error ? "getsError" : "gets"}(${JSON.stringify(text)})`;
     });
   };
 
-  const respond = (t: ActiveTurn, scripted: ScriptedMessage, request: StreamRequest) => {
-    const callIds = scripted.calls.map(() => `toolu_${++toolIds}`);
-    const content: Block[] = [
-      ...(scripted.calls.length
-        ? [makeThinkingBlock(`planning ${toolIds}`, `sig-${toolIds}`)]
-        : []),
-      ...(scripted.say !== undefined ? [makeTextBlock(scripted.say)] : []),
-      ...scripted.calls.map((c, i) => makeToolUseBlock(c.tool, c.input, callIds[i])),
-    ];
-    t.previous = { request, content, callIds, scripted };
-    t.lines.push(...scripted.shown.map(render));
-    return makeMessageResponse(content, { stop_reason: scripted.stop });
-  };
+  const reject = (message: string) => ({ finalMessage: () => Promise.reject(new Error(message)) });
 
   const stream = (request: StreamRequest) => {
     const t = turn;
-    const fail = (message: string) => ({ finalMessage: () => Promise.reject(new Error(message)) });
     if (!t) {
-      violate(null, "Claude was called outside a conversation");
-      return fail("fake Claude: no conversation running");
+      stray.push("Claude was called outside a conversation");
+      return reject("fake Claude: no conversation running");
     }
-
-    const previous = t.previous;
-    const gets: string[] = [];
-    if (t.requests === 0) {
-      t.first = request;
-      sawRequest = request;
-      checkFirst(t, request);
-    } else if (previous?.scripted.stop === "tool_use") {
-      gets.push(...checkLater(t, request, previous));
-    }
+    const wanted = !t.first || t.last?.response.stop === "tool_use";
+    const results = wanted ? checkRequest(t, request) : [];
+    t.first ??= request;
+    if (t.requests === 0) sawRequest = request;
+    const response = wanted ? t.turn.responses[t.requests] : undefined;
     t.requests += 1;
-
-    if (t.requests > 1 && previous?.scripted.stop !== "tool_use") {
-      t.violations.push("Claude was asked again after its last response did not call tools");
+    if (!response) {
+      t.problems.push("Claude was asked again but the script expects no further request");
       t.lines.push("<unexpected extra request to Claude>");
-      return fail("fake Claude: unexpected request");
+      return reject("fake Claude: script ran out");
     }
-    t.lines.push(...gets);
+    t.lines.push(...results, ...response.shown.map(render));
+    if (response.stop === "error") {
+      t.last = { request, content: [], ids: [], response };
+      return reject("API down");
+    }
 
-    const scripted = t.script.responses[t.next];
-    if (!scripted) {
-      t.violations.push("Claude was asked again but the script has no more responses");
-      t.lines.push("<unexpected extra request to Claude>");
-      return fail("fake Claude: script ran out");
-    }
-    t.next += 1;
-    if (scripted.kind === "error") {
-      t.lines.push(...scripted.shown.map(render));
-      t.previous = undefined;
-      return fail("API down");
-    }
-    const response = respond(t, scripted, request);
-    return { finalMessage: () => Promise.resolve(response) };
+    const ids = response.calls.map(() => `toolu_${++toolIds}`);
+    const content = [
+      ...(ids.length ? [makeThinkingBlock(`planning ${toolIds}`, `sig-${toolIds}`)] : []),
+      ...(response.say === undefined ? [] : [makeTextBlock(response.say)]),
+      ...response.calls.map((c, i) => makeToolUseBlock(c.tool, c.input, ids[i])),
+    ];
+    t.last = { request, content, ids, response };
+    return {
+      finalMessage: () =>
+        Promise.resolve(
+          makeMessageResponse(content, { stop_reason: response.stop as Anthropic.StopReason }),
+        ),
+    };
   };
 
   return {
     client: { messages: { stream } } as unknown as Anthropic,
-    begin: (script: ParsedTurn, { cached }: { cached: boolean }) => {
-      turn = { script, cached, requests: 0, next: 0, lines: [], violations: stray.splice(0) };
+    begin: (next: Turn, cached: boolean) => {
+      turn = { turn: next, cached, requests: 0, lines: [], problems: stray.splice(0) };
     },
-    end: (): TurnReport => {
-      const t = turn!;
+    end: () => {
+      const { lines: shown, problems } = turn!;
       turn = null;
-      return { lines: t.lines, violations: t.violations };
+      return { lines: shown, problems };
     },
     get saw(): Saw {
       if (!sawRequest) throw new Error("Claude has not been asked anything yet");
-      return {
-        history: parseHistory(sawRequest),
-        memories: parseMemories(systemOf(sawRequest)),
-        omitted: parseOmitted(systemOf(sawRequest)),
-      };
+      return describe(sawRequest);
     },
   };
 };

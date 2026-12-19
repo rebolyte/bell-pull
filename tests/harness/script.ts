@@ -1,92 +1,127 @@
-import { render, type CallsStep, type GetsStep, type Step } from "./steps.ts";
+export type Matcher = string | RegExp;
 
-export type Stop = "end_turn" | "tool_use" | "refusal" | "max_tokens";
+type Text = { kind: "user" | "says" | "replies"; text: string };
+export type Call = { kind: "calls"; tool: string; input: unknown };
+export type Gets = { kind: "gets"; match: Matcher; error: boolean };
+type Bare = { kind: "refuses" | "cutOff" | "apiFails" | "ignored" };
+export type Step = Text | Call | Gets | Bare;
 
-export type ScriptedMessage = {
-  kind: "message";
+export const user = (text: string): Step => ({ kind: "user", text });
+export const says = (text: string): Step => ({ kind: "says", text });
+export const replies = (text: string): Step => ({ kind: "replies", text });
+export const calls = (tool: string, input: unknown): Step => ({ kind: "calls", tool, input });
+export const gets = (match: Matcher): Step => ({ kind: "gets", match, error: false });
+export const getsError = (match: Matcher): Step => ({ kind: "gets", match, error: true });
+export const refuses = (): Step => ({ kind: "refuses" });
+export const cutOff = (): Step => ({ kind: "cutOff" });
+export const apiFails = (): Step => ({ kind: "apiFails" });
+export const ignored = (): Step => ({ kind: "ignored" });
+
+export const render = (step: Step): string => {
+  switch (step.kind) {
+    case "user":
+    case "says":
+    case "replies":
+      return `${step.kind}(${JSON.stringify(step.text)})`;
+    case "calls":
+      return `calls(${JSON.stringify(step.tool)}, ${JSON.stringify(step.input)})`;
+    case "gets": {
+      const match = typeof step.match === "string" ? JSON.stringify(step.match) : `${step.match}`;
+      return `${step.error ? "getsError" : "gets"}(${match})`;
+    }
+    default:
+      return `${step.kind}()`;
+  }
+};
+
+export const matches = (step: Gets, text: string, isError: boolean) =>
+  step.error === isError &&
+  (typeof step.match === "string" ? step.match === text : new RegExp(step.match).test(text));
+
+export type Response = {
   say?: string;
-  calls: CallsStep[];
-  stop: Stop;
-  gets: GetsStep[];
+  calls: Call[];
+  gets: Gets[];
+  stop: "end_turn" | "tool_use" | "refusal" | "max_tokens" | "error";
   shown: Step[];
 };
 
-export type ScriptedResponse = ScriptedMessage | { kind: "error"; shown: Step[] };
-
-export type ParsedTurn = {
+export type Turn = {
   user?: string;
   steps: Step[];
-  responses: ScriptedResponse[];
+  responses: Response[];
   replies: string[];
   finalSays?: string;
 };
 
-const span = (steps: Step[], kind: Step["kind"]): [Step[], Step[]] => {
-  const end = steps.findIndex((s) => s.kind !== kind);
+const span = (steps: Step[], pred: (s: Step) => boolean): [Step[], Step[]] => {
+  const end = steps.findIndex((s) => !pred(s));
   return end === -1 ? [steps, []] : [steps.slice(0, end), steps.slice(end)];
 };
 
-const readResponse = (steps: Step[]): [ScriptedResponse, Step[]] | null => {
-  const first = steps[0];
-  if (first?.kind === "apiFails") return [{ kind: "error", shown: [first] }, steps.slice(1)];
+const STOPS = { refuses: "refusal", cutOff: "max_tokens" } as const;
 
-  const say = first?.kind === "says" ? first : undefined;
-  const [callSteps, afterCalls] = span(say ? steps.slice(1) : steps, "calls");
-  const ending =
+const readResponse = (steps: Step[]): [Response, Step[]] | null => {
+  const [head] = steps;
+  if (head?.kind === "apiFails") {
+    return [{ calls: [], gets: [], stop: "error", shown: [head] }, steps.slice(1)];
+  }
+  const say = head?.kind === "says" ? head : undefined;
+  const [callSteps, afterCalls] = span(say ? steps.slice(1) : steps, (s) => s.kind === "calls");
+  const end =
     afterCalls[0]?.kind === "refuses" || afterCalls[0]?.kind === "cutOff"
       ? afterCalls[0]
       : undefined;
-  if (!say && !callSteps.length && !ending) return null;
+  if (!say && !callSteps.length && !end) return null;
 
-  const afterEnding = ending ? afterCalls.slice(1) : afterCalls;
   const [getSteps, rest] =
-    callSteps.length && !ending ? span(afterEnding, "gets") : [[], afterEnding];
-  const stop: Stop = ending
-    ? ending.kind === "refuses"
-      ? "refusal"
-      : "max_tokens"
+    callSteps.length && !end
+      ? span(afterCalls, (s) => s.kind === "gets")
+      : [[], end ? afterCalls.slice(1) : afterCalls];
+  const stop = end
+    ? STOPS[end.kind as keyof typeof STOPS]
     : callSteps.length
       ? "tool_use"
       : "end_turn";
-  return [
-    {
-      kind: "message",
-      say: say?.text,
-      calls: callSteps as CallsStep[],
-      stop,
-      gets: getSteps as GetsStep[],
-      shown: [...(say ? [say] : []), ...callSteps, ...(ending ? [ending] : [])],
-    },
-    rest,
-  ];
+  const response: Response = {
+    say: say?.text,
+    calls: callSteps as Call[],
+    gets: getSteps as Gets[],
+    stop,
+    shown: [...(say ? [say] : []), ...callSteps, ...(end ? [end] : [])],
+  };
+  return [response, rest];
 };
 
-const readResponses = (steps: Step[]): [ScriptedResponse[], Step[]] => {
+const readResponses = (steps: Step[]): [Response[], Step[]] => {
   const next = readResponse(steps);
   if (!next) return [[], steps];
   const [more, rest] = readResponses(next[1]);
   return [[next[0], ...more], rest];
 };
 
-export const parseTurn = (steps: Step[]): ParsedTurn => {
+export const parseTurn = (steps: Step[], { job = false } = {}): Turn => {
   const head = steps[0];
-  const body = head?.kind === "user" ? steps.slice(1) : steps;
-  const [responses, rest] = readResponses(body);
-  const stray = rest.find((s) => s.kind !== "replies");
-  if (stray) {
-    throw new Error(
-      `Bad conversation script: unexpected ${render(stray)} (gets must follow calls, says or calls end a response)`,
-    );
-  }
-  const replies = rest.flatMap((s) => (s.kind === "replies" ? [s.text] : []));
+  const [responses, rest] = readResponses(head?.kind === "user" ? steps.slice(1) : steps);
+  const stray = rest.find((s) => s.kind !== "replies" && s.kind !== "ignored");
+  if (stray) throw new Error(`Bad conversation script: unexpected ${render(stray)}`);
+
   const last = responses.at(-1);
-  return {
+  const turn: Turn = {
     user: head?.kind === "user" ? head.text : undefined,
     steps,
     responses,
-    replies,
-    finalSays: last?.kind === "message" && last.stop === "end_turn" ? last.say : undefined,
+    replies: rest.flatMap((s) => (s.kind === "replies" ? [s.text] : [])),
+    finalSays: last?.stop === "end_turn" ? last.say : undefined,
   };
+  const answered = turn.replies.length || turn.finalSays !== undefined || rest.length;
+  const mayStaySilent = job && (!responses.length || last?.stop === "error");
+  if (!answered && !mayStaySilent) {
+    throw new Error(
+      `Bad conversation script: a turn must end with says(...), replies(...) or ignored(), got ${last ? render(last.shown.at(-1)!) : "nothing"}`,
+    );
+  }
+  return turn;
 };
 
 export const splitTurns = (steps: Step[]): Step[][] =>

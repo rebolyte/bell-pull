@@ -11,36 +11,34 @@ const botInfo = {
 
 export type Sent = { chatId: string; text: string };
 
-type ApiCall = { method: string; payload: Record<string, unknown> };
-
-export const makeFakeTelegram = () => {
-  const apiCalls: ApiCall[] = [];
+export const makeFakeTelegram = ({ failSends = 0 } = {}) => {
+  let toFail = failSends;
+  let attempts = 0;
+  const sent: Sent[] = [];
+  const problems: string[] = [];
 
   const makeBot: TelegramRuntime["makeBot"] = ({ config }) => {
     const bot = new Bot(config.TELEGRAM_BOT_TOKEN, { botInfo });
     bot.api.config.use((_prev, method, payload) => {
-      apiCalls.push({ method, payload: payload as Record<string, unknown> });
-      const result = { message_id: apiCalls.length, date: 0, chat: { id: 0, type: "private" } };
-      return Promise.resolve({ ok: true, result } as never);
+      if (method !== "sendMessage") {
+        problems.push(`unexpected Telegram API call: ${method}`);
+      } else if (toFail-- > 0) {
+        attempts += 1;
+        return Promise.resolve({ ok: false, error_code: 500, description: "send failed" } as never);
+      } else {
+        attempts += 1;
+        const { chat_id, text } = payload as { chat_id: string | number; text: string };
+        sent.push({ chatId: String(chat_id), text });
+      }
+      return Promise.resolve({ ok: true, result: { message_id: sent.length, date: 0 } } as never);
     });
     return bot;
   };
 
-  const runtime: TelegramRuntime = { makeBot, retry: withRetry({ attempts: 3, delayMs: 10 }) };
-
   return {
-    runtime,
-    drain: (): { sent: Sent[]; violations: string[] } => {
-      const taken = apiCalls.splice(0);
-      return {
-        sent: taken
-          .filter((c) => c.method === "sendMessage")
-          .map((c) => ({ chatId: String(c.payload.chat_id), text: String(c.payload.text) })),
-        violations: taken
-          .filter((c) => c.method !== "sendMessage")
-          .map((c) => `unexpected Telegram API call: ${c.method}`),
-      };
-    },
+    runtime: { makeBot, retry: withRetry({ attempts: 3, delayMs: 10 }) } satisfies TelegramRuntime,
+    attempts: () => attempts,
+    drain: () => ({ sent: sent.splice(0), problems: problems.splice(0) }),
   };
 };
 

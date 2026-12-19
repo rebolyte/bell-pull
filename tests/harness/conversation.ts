@@ -1,85 +1,56 @@
-import { diffLines } from "./diff.ts";
+import { expect } from "bun:test";
 import type { FakeClaude } from "./fake-claude.ts";
-import type { FakeTelegram, Sent } from "./fake-telegram.ts";
-import { parseTurn, splitTurns, type ParsedTurn } from "./script.ts";
-import { render, type Step } from "./steps.ts";
+import type { FakeTelegram } from "./fake-telegram.ts";
+import { parseTurn, render, splitTurns, type Step, type Turn } from "./script.ts";
 
-export type Trigger = (turn: ParsedTurn) => Promise<string[]>;
+export type Env = { claude: FakeClaude; telegram: FakeTelegram; chatId: string };
 
-type Env = { claude: FakeClaude; telegram: FakeTelegram; chatId: string };
-
-const quote = (s: string) => JSON.stringify(s);
-
-const sameTexts = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((t, i) => t === b[i]);
-
-const replyLines = (turn: ParsedTurn, sent: Sent[], chatId: string): string[] => {
-  const texts = sent.map((m) => m.text);
-  const expected = turn.replies.length
-    ? turn.replies
-    : turn.finalSays !== undefined
-      ? [turn.finalSays]
-      : [];
-  const wrongChat = sent.filter((m) => m.chatId !== chatId);
-  if (!wrongChat.length && sameTexts(texts, expected))
-    return turn.replies.map((t) => `replies(${quote(t)})`);
-  if (
-    !wrongChat.length &&
-    !turn.replies.length &&
-    turn.finalSays !== undefined &&
-    sameTexts(texts, [turn.finalSays])
-  )
-    return [];
-  if (!sent.length) return ["replies(<nothing sent to Telegram>)"];
-  return sent.map(
-    (m) =>
-      `replies(${quote(m.text)})${m.chatId === chatId ? "" : ` [sent to chat ${m.chatId}, expected ${chatId}]`}`,
-  );
+const replyLines = (script: Step[], turn: Turn, texts: string[]): string[] => {
+  const silent = turn.finalSays === undefined && !turn.replies.length;
+  if (!texts.length) {
+    return script.some((s) => s.kind === "ignored")
+      ? ["ignored()"]
+      : silent
+        ? []
+        : ["<nothing sent to Telegram>"];
+  }
+  const implied = texts.length === 1 && texts[0] === turn.finalSays && !turn.replies.length;
+  return implied ? [] : texts.map((t) => `replies(${JSON.stringify(t)})`);
 };
-
-const failure = (
-  transcript: string[][],
-  expected: string[],
-  actual: string[],
-  violations: string[],
-) =>
-  [
-    "Conversation did not go as scripted",
-    ...(violations.length ? ["", "Problems:", ...violations.map((v) => `  * ${v}`)] : []),
-    "",
-    "Conversation (- expected, + actual):",
-    ...diffLines([...transcript.flat(), ...expected], [...transcript.flat(), ...actual]),
-  ].join("\n");
 
 export const runConversation = async (
   { claude, telegram, chatId }: Env,
   steps: Step[],
-  trigger: Trigger,
-  { cached, withUser }: { cached: boolean; withUser: boolean },
+  trigger: (turn: Turn) => Promise<string[]>,
+  { chat }: { chat: boolean },
 ): Promise<void> => {
-  const scripts = withUser ? splitTurns(steps) : [steps];
-  const passed: string[][] = [];
-
-  for (const script of scripts) {
-    const turn = parseTurn(script);
+  const passed: string[] = [];
+  for (const script of chat ? splitTurns(steps) : [steps]) {
+    const turn = parseTurn(script, { job: !chat });
     telegram.drain();
-    claude.begin(turn, { cached });
+    claude.begin(turn, chat);
     const triggerProblems = await trigger(turn);
     const report = claude.end();
-    const { sent, violations: telegramProblems } = telegram.drain();
+    const { sent, problems: apiProblems } = telegram.drain();
 
     const actual = [
-      ...(turn.user !== undefined ? [render({ kind: "user", text: turn.user })] : []),
+      ...(turn.user === undefined ? [] : [render(script[0])]),
       ...report.lines,
-      ...replyLines(turn, sent, chatId),
+      ...replyLines(
+        script,
+        turn,
+        sent.map((m) => m.text),
+      ),
     ];
-    const expected = turn.steps.map(render);
-    const violations = [...triggerProblems, ...report.violations, ...telegramProblems];
-    const same = sameTexts(expected, actual);
+    const wrongChat = sent
+      .filter((m) => m.chatId !== chatId)
+      .map((m) => `sent to chat ${m.chatId}, expected ${chatId}`);
+    const problems = [...triggerProblems, ...report.problems, ...apiProblems, ...wrongChat];
 
-    if (!same || violations.length) {
-      throw new Error(failure(passed, expected, actual, violations));
-    }
-    passed.push(expected);
+    expect({ problems, conversation: [...passed, ...actual] }).toEqual({
+      problems: [],
+      conversation: [...passed, ...script.map(render)],
+    });
+    passed.push(...script.map(render));
   }
 };

@@ -1,141 +1,108 @@
 export type Control = {
   name: string;
-  kind: "text" | "checkbox" | "radio" | "select" | "textarea";
+  kind: "text" | "checkbox" | "select" | "textarea";
   value: string;
   checked: boolean;
   disabled: boolean;
 };
 
-const NOT_SUBMITTED = new Set(["button", "submit", "reset", "image", "file"]);
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decode = (text: string) =>
+  text.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name]);
 
-export const decodeEntities = (text: string): string =>
-  text.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (whole, dec, hex, named) =>
-    dec
-      ? String.fromCodePoint(Number(dec))
-      : hex
-        ? String.fromCodePoint(parseInt(hex, 16))
-        : (ENTITIES[named] ?? whole),
-  );
+type Fieldset = { disabled: boolean; legends: number; inFirstLegend: boolean };
 
-type Frame = { disabled: boolean; legends: number; inFirstLegend: boolean };
-type Option = { value: string | null; selected: boolean; text: string };
-
-// HTMLRewriter is callback based, so this function keeps local mutable state and returns plain data
-export const parseForm = async (
-  html: string,
-  formSelector = "form.settings-form",
-): Promise<Control[]> => {
+// HTMLRewriter is callback based: this keeps local mutable state and returns plain data
+export const parseForm = async (html: string): Promise<Control[]> => {
   const controls: Control[] = [];
-  const fieldsets: Frame[] = [];
+  const fieldsets: Fieldset[] = [];
   const textareas = new Map<Control, string>();
-  const selects = new Map<Control, Option[]>();
-  let textarea: Control | null = null;
-  let select: Control | null = null;
+  const options = new Map<Control, { value: string; selected: boolean }[]>();
+  let open: Control | null = null;
 
-  const inDisabledFieldset = () => fieldsets.some((f) => f.disabled && !f.inFirstLegend);
-  const base = (name: string, kind: Control["kind"], disabled: boolean): Control => ({
-    name,
-    kind,
-    value: "",
-    checked: false,
-    disabled: disabled || inDisabledFieldset(),
-  });
+  const add = (
+    name: string | null,
+    kind: Control["kind"],
+    disabled: boolean,
+    value = "",
+    checked = false,
+  ) => {
+    if (!name) return null;
+    const blocked = fieldsets.some((f) => f.disabled && !f.inFirstLegend);
+    const control = { name, kind, value, checked, disabled: disabled || blocked };
+    controls.push(control);
+    return control;
+  };
 
+  const form = "form.settings-form";
   await new HTMLRewriter()
-    .on(`${formSelector} fieldset`, {
+    .on(`${form} fieldset`, {
       element(el) {
-        const frame: Frame = {
-          disabled: el.hasAttribute("disabled"),
-          legends: 0,
-          inFirstLegend: false,
-        };
-        fieldsets.push(frame);
+        fieldsets.push({ disabled: el.hasAttribute("disabled"), legends: 0, inFirstLegend: false });
         el.onEndTag(() => void fieldsets.pop());
       },
     })
-    .on(`${formSelector} legend`, {
+    .on(`${form} legend`, {
       element(el) {
-        const frame = fieldsets.at(-1);
-        if (!frame) return;
-        frame.legends += 1;
-        if (frame.legends !== 1) return;
-        frame.inFirstLegend = true;
-        el.onEndTag(() => void (frame.inFirstLegend = false));
+        const fieldset = fieldsets.at(-1);
+        if (!fieldset || fieldset.legends++) return;
+        fieldset.inFirstLegend = true;
+        el.onEndTag(() => void (fieldset.inFirstLegend = false));
       },
     })
-    .on(`${formSelector} input`, {
+    .on(`${form} input`, {
       element(el) {
-        const name = el.getAttribute("name");
-        const type = (el.getAttribute("type") ?? "text").toLowerCase();
-        if (!name || NOT_SUBMITTED.has(type)) return;
-        const kind = type === "checkbox" || type === "radio" ? type : "text";
-        const fallback = kind === "text" ? "" : "on";
-        controls.push({
-          ...base(name, kind, el.hasAttribute("disabled")),
-          value: decodeEntities(el.getAttribute("value") ?? fallback),
-          checked: el.hasAttribute("checked"),
-        });
+        const type = el.getAttribute("type") ?? "text";
+        if (type === "button" || type === "submit") return;
+        const checkbox = type === "checkbox";
+        add(
+          el.getAttribute("name"),
+          checkbox ? "checkbox" : "text",
+          el.hasAttribute("disabled"),
+          decode(el.getAttribute("value") ?? (checkbox ? "on" : "")),
+          el.hasAttribute("checked"),
+        );
       },
     })
-    .on(`${formSelector} textarea`, {
+    .on(`${form} textarea`, {
       element(el) {
-        const name = el.getAttribute("name");
-        textarea = name ? base(name, "textarea", el.hasAttribute("disabled")) : null;
-        if (!textarea) return;
-        controls.push(textarea);
-        textareas.set(textarea, "");
-        el.onEndTag(() => void (textarea = null));
+        open = add(el.getAttribute("name"), "textarea", el.hasAttribute("disabled"));
+        if (open) textareas.set(open, "");
       },
       text(chunk) {
-        if (textarea) textareas.set(textarea, textareas.get(textarea)! + chunk.text);
+        if (open) textareas.set(open, textareas.get(open)! + chunk.text);
       },
     })
-    .on(`${formSelector} select`, {
+    .on(`${form} select`, {
       element(el) {
-        const name = el.getAttribute("name");
-        select = name ? base(name, "select", el.hasAttribute("disabled")) : null;
-        if (!select) return;
-        controls.push(select);
-        selects.set(select, []);
-        el.onEndTag(() => void (select = null));
+        open = add(el.getAttribute("name"), "select", el.hasAttribute("disabled"));
+        if (open) options.set(open, []);
       },
     })
-    .on(`${formSelector} option`, {
+    .on(`${form} option`, {
       element(el) {
-        if (!select) return;
-        const value = el.getAttribute("value");
-        selects.get(select)!.push({
-          value: value === null ? null : decodeEntities(value),
-          selected: el.hasAttribute("selected"),
-          text: "",
-        });
-      },
-      text(chunk) {
-        const options = select ? selects.get(select) : undefined;
-        const last = options?.at(-1);
-        if (last) last.text += chunk.text;
+        if (open)
+          options.get(open)?.push({
+            value: decode(el.getAttribute("value") ?? ""),
+            selected: el.hasAttribute("selected"),
+          });
       },
     })
     .transform(new Response(html))
     .text();
 
   return controls.map((control) => {
-    const raw = textareas.get(control);
-    if (raw !== undefined) return { ...control, value: decodeEntities(raw.replace(/^\r?\n/, "")) };
-    const options = selects.get(control);
-    if (!options) return control;
-    const chosen = options.findLast((o) => o.selected) ?? options[0];
-    return {
-      ...control,
-      value: chosen ? (chosen.value ?? decodeEntities(chosen.text.trim())) : "",
-    };
+    const text = textareas.get(control);
+    if (text !== undefined) return { ...control, value: decode(text.replace(/^\n/, "")) };
+    const choices = options.get(control);
+    return choices
+      ? { ...control, value: (choices.find((o) => o.selected) ?? choices[0])?.value ?? "" }
+      : control;
   });
 };
 
 export const submission = (controls: Control[]): [string, string][] =>
   controls
-    .filter((c) => !c.disabled)
-    .filter((c) => (c.kind === "checkbox" || c.kind === "radio" ? c.checked : true))
+    .filter((c) => !c.disabled && (c.kind !== "checkbox" || c.checked))
     .map((c) => [c.name, c.value]);

@@ -41,10 +41,15 @@ it("finds an unlisted memory and edits it", async () => {
 | --- | --- |
 | `user(text)` | Posts a real update to `/webhook/telegram` |
 | `calls(tool, input)` | Fake Claude calls a tool. Adjacent `calls` are one response |
-| `gets(text or regex)` | Tool result the app must send back. One per call, in order |
+| `gets(text or regex)` | Non-error tool result the app must send back. One per call, in order |
+| `getsError(text or regex)` | Same, for an error result. Mixes freely with `gets` |
 | `says(text)` | Fake Claude's final text, which must also reach Telegram |
 | `replies(text)` | What Telegram receives when it differs from Claude's text: footer, apology, fallback |
 | `refuses()`, `cutOff()`, `apiFails()` | Fake Claude's failure modes |
+| `ignored()` | The app deliberately sends nothing (slash commands) |
+
+A user turn must end in `says`, `replies` or `ignored`, so a silent failure cannot pass. `runJob` may
+end in `apiFails()` with nothing sent, but then the job's failure surfaces as a rejected promise.
 
 A mismatch prints expected and actual conversations as a diff.
 
