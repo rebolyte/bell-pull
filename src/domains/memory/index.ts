@@ -102,19 +102,17 @@ const getRelevantMemories =
     );
   };
 
-export type SearchMemoriesParams = { query?: string; from?: string; to?: string; limit?: number };
-
-const DEFAULT_SEARCH_LIMIT = 20;
-const MAX_SEARCH_LIMIT = 50;
-
-const clampLimit = (limit: number | undefined): number =>
-  limit === undefined || !Number.isFinite(limit)
-    ? DEFAULT_SEARCH_LIMIT
-    : R.clamp(Math.trunc(limit), { min: 1, max: MAX_SEARCH_LIMIT });
-
 const searchMemories =
   ({ db }: MemoryDeps) =>
-  ({ query, from, to, limit }: SearchMemoriesParams = {}): ResultAsync<Memory[], AppError> => {
+  ({
+    query,
+    from,
+    to,
+    limit = 20,
+  }: { query?: string; from?: string; to?: string; limit?: number } = {}): ResultAsync<
+    Memory[],
+    AppError
+  > => {
     const ftsQuery = query === undefined ? null : toFtsQuery(query);
     const conditions = [
       from ? sql`substr(m.date, 1, 10) >= ${from}` : null,
@@ -122,7 +120,7 @@ const searchMemories =
     ].filter(R.isNonNullish);
     const hasRange = !R.isEmpty(conditions);
     const rangeClause = hasRange ? sql`and ${sql.join(conditions, sql` and `)}` : sql``;
-    const n = clampLimit(limit);
+    const n = R.clamp(limit, { min: 1, max: 50 });
 
     if (!ftsQuery && !hasRange) return okAsync([]);
 
@@ -145,16 +143,6 @@ const searchMemories =
     ).andThen(({ rows }) => Result.combine(rows.map(parseMemory)));
   };
 
-export type PromptMemoriesParams = {
-  inlineThreshold: number;
-  daysBack: number;
-  daysAhead: number;
-  recentUndated: number;
-  today?: DateTime;
-};
-
-export type PromptMemories = { memories: Memory[]; omitted: number };
-
 const getPromptMemories =
   ({
     db,
@@ -167,7 +155,13 @@ const getPromptMemories =
     daysAhead,
     recentUndated,
     today,
-  }: PromptMemoriesParams): ResultAsync<PromptMemories, AppError> =>
+  }: {
+    inlineThreshold: number;
+    daysBack: number;
+    daysAhead: number;
+    recentUndated: number;
+    today?: DateTime;
+  }): ResultAsync<{ memories: Memory[]; omitted: number }, AppError> =>
     ResultAsync.fromPromise(
       db
         .selectFrom("memories")
@@ -258,37 +252,13 @@ const formatCategorizedMemoriesForPrompt = (categorized: CategorizedMemories) =>
   );
 };
 
-export type SavedMemory = { id: number; text: string; date: string | null };
-
-export type CreateMemoriesResult = { saved: SavedMemory[]; skipped: NewMemory[] };
-
-export type MemoryEdit = { id: number; text?: string; date?: string | null };
-
-export type EditMemoryResult = { id: number; status: "updated" | "not_found" | "failed" };
-
-export type DeleteMemoryResult = { id: number; status: "deleted" | "not_found" };
-
-const memoryKey = (memory: NewMemory) => JSON.stringify([memory.date ?? null, memory.text]);
-
-type WrittenMemory = SavedMemory & { externalId: string | null };
-
-const creationResult = (input: NewMemory[], rows: WrittenMemory[]): CreateMemoriesResult => {
-  const inserted = new Set(rows.filter((row) => row.externalId === null).map(memoryKey));
-  const ordinary = input.filter((memory) => memory.externalId == null);
-  const groups = R.groupBy(ordinary, memoryKey);
-  const skipped = Object.entries(groups).flatMap(([key, items]) =>
-    inserted.has(key) ? items.slice(1) : items,
-  );
-  return { saved: rows.map((row) => R.omit(row, ["externalId"])), skipped };
-};
-
 const createMemories =
   ({ db, log }: MemoryDeps) =>
   (
     memories: NewMemory[],
     pluginConfig?: PluginConfig,
-  ): ResultAsync<CreateMemoriesResult, AppError> => {
-    if (R.isEmpty(memories)) return okAsync({ saved: [], skipped: [] });
+  ): ResultAsync<{ id: number; text: string; date: string | null }[], AppError> => {
+    if (R.isEmpty(memories)) return okAsync([]);
 
     const rows = memories.map((memory) =>
       toInsert({
@@ -298,77 +268,47 @@ const createMemories =
       }),
     );
 
-    // NOTE: to avoid duplicates, this will silently ignore conflicts; skipped rows are reported back
-    const statement = sql<WrittenMemory>`
+    // NOTE: to avoid duplicates, this will silently ignore conflicts; only saved rows are returned
+    const statement = sql<{ id: number; text: string; date: string | null }>`
       ${db.insertInto("memories").values(rows)}
       ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL
       DO UPDATE SET date = excluded.date, text = excluded.text,
                     tags = excluded.tags, original = excluded.original
       ON CONFLICT DO NOTHING
-      RETURNING id, text, date, external_id
+      RETURNING id, text, date
     `;
 
     return ResultAsync.fromPromise(statement.execute(db), dbError("Failed to create memories")).map(
-      ({ rows }) => {
-        const result = creationResult(memories, rows);
-        log.info`Saved ${result.saved.length} memories, skipped ${result.skipped.length}`;
-        return result;
+      ({ rows: saved }) => {
+        log.info`Saved ${saved.length} of ${memories.length} memories`;
+        return saved;
       },
     );
   };
 
-const editMemories =
-  ({ db, log }: MemoryDeps) =>
-  (edits: MemoryEdit[]): ResultAsync<EditMemoryResult[], AppError> => {
-    const editOne = (edit: MemoryEdit): ResultAsync<EditMemoryResult, never> =>
-      ResultAsync.fromPromise(
-        db
-          .updateTable("memories")
-          .set(R.pickBy({ text: edit.text, date: edit.date }, R.isDefined))
-          .where("id", "=", edit.id)
-          .returning("id")
-          .execute(),
-        dbError("Failed to edit memory"),
-      )
-        .map(
-          (rows): EditMemoryResult => ({
-            id: edit.id,
-            status: R.isEmpty(rows) ? "not_found" : "updated",
-          }),
-        )
-        .orElse((error) => {
-          log.warn(`Failed to edit memory ${edit.id}`, { edit, error });
-          return okAsync<EditMemoryResult, never>({ id: edit.id, status: "failed" });
-        });
-
-    return edits
-      .reduce<ResultAsync<EditMemoryResult[], never>>(
-        (acc, edit) => acc.andThen((done) => editOne(edit).map((r) => [...done, r])),
-        okAsync([]),
-      )
-      .map((results) => {
-        if (!R.isEmpty(results)) log.info(`Edited ${edits.length} memories`, { results });
-        return results;
-      });
-  };
+const editMemory =
+  ({ db }: MemoryDeps) =>
+  ({ id, ...patch }: { id: number; text?: string; date?: string | null }) =>
+    ResultAsync.fromPromise(
+      db
+        .updateTable("memories")
+        .set(R.pickBy(patch, R.isDefined))
+        .where("id", "=", id)
+        .returning("id")
+        .executeTakeFirst(),
+      dbError("Failed to edit memory"),
+    ).map((row) => row !== undefined);
 
 const deleteMemories =
   ({ db, log }: MemoryDeps) =>
-  (ids: number[]): ResultAsync<DeleteMemoryResult[], AppError> => {
-    if (R.isEmpty(ids)) return okAsync([]);
-
-    return ResultAsync.fromPromise(
+  (ids: number[]) =>
+    ResultAsync.fromPromise(
       db.deleteFrom("memories").where("id", "in", ids).returning("id").execute(),
       dbError("Failed to delete memories"),
     ).map((rows) => {
-      const deleted = new Set(rows.map((r) => r.id));
-      const results = ids.map(
-        (id): DeleteMemoryResult => ({ id, status: deleted.has(id) ? "deleted" : "not_found" }),
-      );
-      log.info(`Deleted ${deleted.size} memories`, { results });
-      return results;
+      log.info`Deleted ${rows.length} memories`;
+      return rows.map((row) => row.id);
     });
-  };
 
 export type MemoryMessageAnalysis = {
   memories: LLMCreateMemory[];
@@ -478,16 +418,12 @@ const updateMemories =
       dbError("Failed to update memories"),
     );
 
-type RemoveStaleOpts = {
-  dateRange?: { start: string; end: string };
-};
-
 const removeStaleMemories =
   ({ db, log }: MemoryDeps) =>
   (
     source: string,
     currentExternalIds: string[],
-    opts?: RemoveStaleOpts,
+    opts?: { dateRange?: { start: string; end: string } },
   ): ResultAsync<void, AppError> => {
     let query = db
       .deleteFrom("memories")
@@ -518,7 +454,7 @@ const removeStaleMemories =
 export const makeMemoryDomain = (deps: MemoryDeps) => {
   const writes = bindDeps(deps, {
     createMemories,
-    editMemories,
+    editMemory,
     deleteMemories,
     updateMemories,
     removeStaleMemories,

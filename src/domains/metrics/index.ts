@@ -20,8 +20,6 @@ import { sql } from "kysely";
 
 type MetricsDeps = Deps<"db" | "log">;
 
-export type RecordMetricsResult = { recorded: number; entries: MetricEntry[] };
-
 const lastEntryPerSource = (entries: MetricEntry[]) =>
   R.uniqueBy(entries.toReversed(), (entry) =>
     JSON.stringify([entry.date, entry.metric, entry.source]),
@@ -29,8 +27,8 @@ const lastEntryPerSource = (entries: MetricEntry[]) =>
 
 const record =
   ({ db, log }: MetricsDeps) =>
-  (input: MetricEntry[]): ResultAsync<RecordMetricsResult, AppError> => {
-    if (R.isEmpty(input)) return okAsync({ recorded: 0, entries: [] });
+  (input: MetricEntry[]): ResultAsync<MetricEntry[], AppError> => {
+    if (R.isEmpty(input)) return okAsync([]);
     const entries = lastEntryPerSource(input);
 
     return ResultAsync.fromPromise(
@@ -58,7 +56,7 @@ const record =
       dbError("Failed to record metrics"),
     ).map(() => {
       log.info`Recorded ${entries.length} metrics`;
-      return { recorded: entries.length, entries };
+      return entries;
     });
   };
 
@@ -169,14 +167,11 @@ const formatTrendsForPrompt = (trendSummaries: TrendSummary[]): string => {
     .join("\n");
 };
 
-export type DeleteMetricResult = MetricKey & { status: "deleted" | "not_found"; deleted: number };
-
 const metricKey = (e: MetricKey) => JSON.stringify([e.metric, e.date]);
 
 const deleteMetrics =
   ({ db, log }: MetricsDeps) =>
-  (input: MetricKey[]): ResultAsync<DeleteMetricResult[], AppError> => {
-    if (R.isEmpty(input)) return okAsync([]);
+  (input: MetricKey[]) => {
     const entries = R.uniqueBy(input, metricKey);
 
     return ResultAsync.fromPromise(
@@ -191,10 +186,7 @@ const deleteMetrics =
     ).map((rows) => {
       const counts = R.countBy(rows, metricKey);
       log.info`Deleted ${rows.length} metrics`;
-      return entries.map((entry): DeleteMetricResult => {
-        const deleted = counts[metricKey(entry)] ?? 0;
-        return { ...entry, deleted, status: deleted > 0 ? "deleted" : "not_found" };
-      });
+      return entries.map((entry) => ({ ...entry, deleted: counts[metricKey(entry)] ?? 0 }));
     });
   };
 
@@ -230,7 +222,7 @@ const extractMetrics =
     });
   };
 
-export type MetricSummary = { metric: string; count: number };
+type MetricSummary = { metric: string; count: number };
 
 const topMetrics =
   ({ db }: MetricsDeps) =>

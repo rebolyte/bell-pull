@@ -119,14 +119,13 @@ describe("Memory Domain", () => {
           { text: "Same", date: "2024-06-16" },
         ];
 
-        const result = (await memory.createMemories(inputs, pluginConfig))._unsafeUnwrap();
+        const saved = (await memory.createMemories(inputs, pluginConfig))._unsafeUnwrap();
 
-        expect(result.saved.map(({ text, date }) => ({ text, date }))).toEqual([
+        expect(saved.map(({ text, date }) => ({ text, date }))).toEqual([
           { text: "new", date: null },
           { text: "new dated", date: "2024-06-17" },
           { text: "Same", date: "2024-06-16" },
         ]);
-        expect(result.skipped).toEqual([inputs[0], inputs[2], inputs[3], inputs[5], inputs[7]]);
         expect(
           await harness.db
             .selectFrom("memories")
@@ -150,10 +149,10 @@ describe("Memory Domain", () => {
           await memory.createMemories([{ ...undated, date: "2024-06-15" }])
         )._unsafeUnwrap();
 
-        expect(repeat).toMatchObject({ saved: [], skipped: [undated, dated] });
-        expect(named.saved).toHaveLength(2);
-        expect(other.saved).toHaveLength(1);
-        expect(sameTextDated.saved).toHaveLength(1);
+        expect(repeat).toEqual([]);
+        expect(named).toHaveLength(2);
+        expect(other).toHaveLength(1);
+        expect(sameTextDated).toHaveLength(1);
         expect(await rows()).toHaveLength(6);
       });
 
@@ -168,8 +167,7 @@ describe("Memory Domain", () => {
           .select(["id", "date", "text"])
           .execute();
         expect(stored).toHaveLength(1);
-        expect(results.flatMap((r) => r.saved)).toEqual(stored);
-        expect(results.flatMap((r) => r.skipped)).toEqual([item]);
+        expect(results.flat()).toEqual(stored);
       });
 
       it("updates text, date and tags in place when the external ID matches", async () => {
@@ -187,13 +185,10 @@ describe("Memory Domain", () => {
           )
         )._unsafeUnwrap();
 
-        expect(second.skipped).toEqual([]);
-        expect(second.saved).toEqual([
-          { id: first.saved[0].id, text: "Standup 10", date: "2024-06-16" },
-        ]);
+        expect(second).toEqual([{ id: first[0].id, text: "Standup 10", date: "2024-06-16" }]);
         expect(await rows()).toEqual([
           {
-            id: first.saved[0].id,
+            id: first[0].id,
             text: "Standup 10",
             date: "2024-06-16",
             source: "test-plugin",
@@ -203,54 +198,24 @@ describe("Memory Domain", () => {
       });
     });
 
-    describe("editMemories", () => {
-      const seed = () =>
-        harness.db
-          .insertInto("memories")
-          .values([
-            { id: 1, text: "One", date: "2024-06-15", source: "s" },
-            { id: 2, text: "Two", date: "2024-06-15", source: "s" },
-            { id: 3, text: "Three", date: "2024-06-16", source: "s" },
-          ])
-          .execute();
+    it("editMemory changes only the given fields, and tells a missing row from a conflict", async () => {
+      await harness.db
+        .insertInto("memories")
+        .values([
+          { id: 1, text: "One", date: "2024-06-15", source: "s" },
+          { id: 2, text: "Two", date: "2024-06-15", source: "s" },
+        ])
+        .execute();
 
-      it("reports updated and not_found in order, and can clear a date", async () => {
-        await seed();
+      expect((await memory.editMemory({ id: 99, text: "Ghost" }))._unsafeUnwrap()).toBe(false);
+      expect((await memory.editMemory({ id: 1, text: "Two" }))._unsafeUnwrapErr().type).toBe("db");
+      expect((await memory.editMemory({ id: 1, date: null }))._unsafeUnwrap()).toBe(true);
+      expect((await memory.editMemory({ id: 2, text: "Edited" }))._unsafeUnwrap()).toBe(true);
 
-        const result = (
-          await memory.editMemories([
-            { id: 99, text: "Ghost" },
-            { id: 1, date: null },
-            { id: 3, text: "Edited" },
-          ])
-        )._unsafeUnwrap();
-
-        expect(result).toEqual([
-          { id: 99, status: "not_found" },
-          { id: 1, status: "updated" },
-          { id: 3, status: "updated" },
-        ]);
-        expect((await rows()).map(({ id, text, date }) => ({ id, text, date }))).toEqual([
-          { id: 1, text: "One", date: null },
-          { id: 2, text: "Two", date: "2024-06-15" },
-          { id: 3, text: "Edited", date: "2024-06-16" },
-        ]);
-      });
-
-      it("marks a failing edit failed while later edits still run", async () => {
-        await seed();
-
-        const result = (
-          await memory.editMemories([{ id: 1, text: "Two" }, { id: 2 }, { id: 3, text: "Fine" }])
-        )._unsafeUnwrap();
-
-        expect(result).toEqual([
-          { id: 1, status: "failed" },
-          { id: 2, status: "failed" },
-          { id: 3, status: "updated" },
-        ]);
-        expect((await rows()).map((r) => r.text)).toEqual(["One", "Two", "Fine"]);
-      });
+      expect((await rows()).map(({ id, text, date }) => ({ id, text, date }))).toEqual([
+        { id: 1, text: "One", date: null },
+        { id: 2, text: "Edited", date: "2024-06-15" },
+      ]);
     });
   });
 });

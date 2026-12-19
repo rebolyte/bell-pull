@@ -83,9 +83,9 @@ describe("memory search", () => {
     const id = await idOf("Dentist appointment");
     expect(await ftsIds("dentist")).toEqual([id]);
 
-    await memory.editMemories([{ id, date: "2024-06-20" }]);
+    await memory.editMemory({ id, date: "2024-06-20" });
     expect(await ftsIds("dentist")).toEqual([id]);
-    await memory.editMemories([{ id, text: "Plumber visit" }]);
+    await memory.editMemory({ id, text: "Plumber visit" });
     expect(await ftsIds("dentist")).toEqual([]);
     expect(await ftsIds("plumber")).toEqual([id]);
 
