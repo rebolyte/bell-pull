@@ -1,5 +1,5 @@
 import * as R from "remeda";
-import type { Outcome } from "../../domains/tools.ts";
+import type { Outcome } from "./tools/index.ts";
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 

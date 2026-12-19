@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Outcome } from "../../domains/tools.ts";
+import type { Outcome } from "./tools/index.ts";
 import { makeFooter } from "./footer.ts";
 
 const done = (name: string, changed: number, failed = 0): Outcome => ({

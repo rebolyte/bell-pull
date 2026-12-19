@@ -1,6 +1,7 @@
 import { describe, it } from "bun:test";
 import { expect } from "bun:test";
 import type { CommandContext, Context } from "grammy";
+import { sql } from "kysely";
 import { errAsync } from "neverthrow";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
 import {
@@ -95,15 +96,199 @@ describe("Telegram Message Flow", () => {
         expect(h.mockAnthropic.streamSpy).toHaveBeenCalledTimes(1);
         expect(h.mockAnthropic.requests[0].cache_control).toEqual({ type: "ephemeral" });
         expect(h.mockAnthropic.requests[0].tool_choice).toBeUndefined();
-        expect(h.mockAnthropic.requests[0].tools?.map((t) => t.name)).toEqual([
-          "search_memories",
-          "create_memories",
-          "edit_memories",
-          "delete_memories",
-          "record_metrics",
-          "delete_metrics",
-        ]);
         expect(h.mockApi.sent).toEqual([{ chatId: "123", text: "Good day, sir." }]);
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("advertises six distinct strict tools with closed inputs", async () => {
+      const h = await createTestHarness();
+      try {
+        await handleMessage(h.createCtx(), h.deps);
+        const tools = h.mockAnthropic.requests[0].tools!;
+        expect(tools.map((tool) => tool.name).sort()).toEqual([
+          "create_memories",
+          "delete_memories",
+          "delete_metrics",
+          "edit_memories",
+          "record_metrics",
+          "search_memories",
+        ]);
+        for (const tool of tools) {
+          expect(tool).toMatchObject({
+            strict: true,
+            input_schema: { type: "object", additionalProperties: false },
+          });
+          expect(JSON.stringify(tool.input_schema)).not.toMatch(
+            /"(minimum|maximum|pattern|minLength|maxLength)":/,
+          );
+        }
+        const schema = (name: string) => tools.find((tool) => tool.name === name)!.input_schema;
+        const batch = (key: string, required: string[], properties = {}) => ({
+          required: [key],
+          properties: {
+            [key]: {
+              type: "array",
+              items: { type: "object", additionalProperties: false, required, properties },
+            },
+          },
+        });
+        expect(schema("create_memories")).toMatchObject(batch("memories", ["text"]));
+        expect(schema("edit_memories")).toMatchObject(
+          batch("edits", ["id"], { id: { type: "integer" } }),
+        );
+        expect(schema("delete_memories")).toMatchObject({
+          required: ["ids"],
+          properties: { ids: { type: "array", items: { type: "integer" } } },
+        });
+        expect(schema("record_metrics")).toMatchObject(batch("metrics", ["metric", "value"]));
+        expect(schema("delete_metrics")).toMatchObject(batch("metrics", ["metric", "date"]));
+        expect(schema("search_memories")).toMatchObject({
+          properties: { limit: { type: "integer" } },
+        });
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("rejects unknown tools and invalid inputs without touching existing rows", async () => {
+      const calls: [string, unknown][] = [
+        ["toString", {}],
+        ["constructor", {}],
+        ["unknown", {}],
+        ["search_memories", {}],
+        ["delete_memories", { ids: ["1"] }],
+        ["delete_memories", { ids: [] }],
+        ["edit_memories", { edits: [{ id: 1 }] }],
+        ["create_memories", { memories: [] }],
+        ["create_memories", { memories: [{ text: "Bad", date: "2026-02-30" }] }],
+        ["create_memories", { memories: [{ text: "Bad", externalId: "x" }] }],
+        ["record_metrics", { metrics: [{ metric: "mood", value: "8" }] }],
+        ["record_metrics", { metrics: [] }],
+        ["record_metrics", { metrics: [{ metric: "mood", value: 1, date: "2026-02-30" }] }],
+        ["record_metrics", { metrics: [{ metric: "mood", value: 1, source: "x" }] }],
+        ["delete_metrics", { metrics: [{ metric: "mood" }] }],
+      ];
+      const h = await createTestHarness({
+        anthropic: { responses: [toolTurn(calls), "No changes."] },
+      });
+      try {
+        await h.container.db.insertInto("memories").values({ id: 1, text: "Keep" }).execute();
+        await h.container.metrics.record([
+          { metric: "mood", date: "2026-01-01", source: "telegram", value: 5 },
+        ]);
+        await handleMessage(h.createCtx(), h.deps);
+        expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual(
+          calls.map(([name], index) => ({
+            type: "tool_result",
+            tool_use_id: `tu_${index + 1}`,
+            is_error: true,
+            content:
+              index < 3
+                ? `unknown tool: ${name}`
+                : expect.stringContaining(`invalid input for ${name}`),
+          })),
+        );
+        expect(
+          await h.container.db.selectFrom("memories").select(["id", "text"]).execute(),
+        ).toEqual([{ id: 1, text: "Keep" }]);
+        expect(
+          await h.container.db.selectFrom("metrics").select(["metric", "value"]).execute(),
+        ).toEqual([{ metric: "mood", value: 5 }]);
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("records the last reading and reports duplicate and missing delete targets once", async () => {
+      const key = { metric: "mood", date: "2026-01-01" };
+      const other = { metric: "energy", date: key.date };
+      const h = await createTestHarness({
+        anthropic: {
+          responses: [
+            toolTurn([
+              [
+                "record_metrics",
+                {
+                  metrics: [
+                    { ...key, value: 1 },
+                    { ...key, value: 7, unit: "score" },
+                  ],
+                },
+              ],
+              ["delete_metrics", { metrics: [key, key, other] }],
+              ["delete_memories", { ids: [1, 1, 99] }],
+              ["delete_metrics", { metrics: [key] }],
+            ]),
+            "Removed what I found.",
+          ],
+        },
+      });
+      try {
+        await h.container.db.insertInto("memories").values({ id: 1, text: "Forget" }).execute();
+        await handleMessage(h.createCtx(), h.deps);
+        expect(h.mockAnthropic.requests[1].messages.at(-1)?.content).toEqual([
+          {
+            type: "tool_result",
+            tool_use_id: "tu_1",
+            content: "recorded mood 2026-01-01: 7 score",
+          },
+          {
+            type: "tool_result",
+            tool_use_id: "tu_2",
+            content: "deleted mood 2026-01-01\nnot found: energy 2026-01-01",
+          },
+          { type: "tool_result", tool_use_id: "tu_3", content: "deleted #1\nnot found: #99" },
+          {
+            type: "tool_result",
+            tool_use_id: "tu_4",
+            content: "not found: mood 2026-01-01",
+            is_error: true,
+          },
+        ]);
+        expect(await h.container.db.selectFrom("metrics").selectAll().execute()).toEqual([]);
+        expect(await h.container.db.selectFrom("memories").selectAll().execute()).toEqual([]);
+        expect(h.mockApi.sent[0].text).toBe("Removed what I found.\n\n_3 changes saved, 3 failed_");
+      } finally {
+        await h.cleanup();
+      }
+    });
+
+    it("reports safe database errors and continues with the next write", async () => {
+      const h = await createTestHarness({
+        anthropic: {
+          responses: [
+            toolTurn([
+              ["create_memories", { memories: [{ text: "Lost" }] }],
+              ["create_memories", { memories: [{ text: "Kept" }] }],
+            ]),
+            "Only the second note was saved.",
+          ],
+        },
+      });
+      try {
+        await sql`CREATE TRIGGER fail_first BEFORE INSERT ON memories WHEN NEW.text = 'Lost'
+          BEGIN SELECT RAISE(ABORT, 'private database detail'); END`.execute(h.container.db);
+        await handleMessage(h.createCtx(), h.deps);
+        expect(h.mockAnthropic.requests[1].messages.at(-1)).toEqual({
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "tu_1",
+              is_error: true,
+              content: "database error, nothing was saved",
+            },
+            { type: "tool_result", tool_use_id: "tu_2", content: "saved #1: Kept" },
+          ],
+        });
+        expect(await h.container.db.selectFrom("memories").select("text").execute()).toEqual([
+          { text: "Kept" },
+        ]);
+        expect(h.mockApi.sent[0].text).toBe(
+          "Only the second note was saved.\n\n_1 change saved, 1 failed_",
+        );
       } finally {
         await h.cleanup();
       }

@@ -1,11 +1,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { errAsync, okAsync, type ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
 import { match, P } from "ts-pattern";
 import * as R from "remeda";
 import type { AppError } from "../../errors.ts";
 import type { LLMMessageParam, LLMReply, LLMService, ToolCall } from "../../services/llm.ts";
 import type { Logger } from "../../services/logger.ts";
-import { type Outcome, toToolResult } from "../../domains/tools.ts";
+import { executeTool, type Outcome, toToolResult } from "./tools/index.ts";
+
+import type { ToolContext } from "./tools/define.ts";
 
 export type LoopResult = {
   text: string | null;
@@ -16,7 +18,7 @@ export type LoopResult = {
 
 type LoopDeps = {
   generate: LLMService["generate"];
-  runCall: (call: ToolCall) => ResultAsync<Outcome, never>;
+  toolContext: ToolContext;
   log: Logger;
 };
 
@@ -37,17 +39,14 @@ const finalText = (text: string, { rounds, earlierText }: LoopState): string | n
   nonEmpty(text) ?? (hasFailures(rounds) ? null : nonEmpty(earlierText));
 
 export const runToolLoop =
-  ({ generate, runCall, log }: LoopDeps) =>
+  ({ generate, toolContext, log }: LoopDeps) =>
   ({ systemPrompt, messages, tools, maxRounds = 4 }: LoopParams) => {
-    const runLogged = (call: ToolCall): ResultAsync<Outcome, never> =>
-      runCall(call).map((outcome) => {
-        log.info`tool ${call.name}: ${outcome.kind}`;
-        return outcome;
-      });
-
     const runSequentially = (calls: ToolCall[]): ResultAsync<Outcome[], never> =>
       calls.reduce<ResultAsync<Outcome[], never>>(
-        (acc, call) => acc.andThen((done) => runLogged(call).map((o) => [...done, o])),
+        (acc, call) =>
+          acc.andThen((done) =>
+            ResultAsync.fromSafePromise(executeTool(call, toolContext)).map((o) => [...done, o]),
+          ),
         okAsync([]),
       );
 

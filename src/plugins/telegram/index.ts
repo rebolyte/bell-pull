@@ -9,14 +9,12 @@ import { ResultAsync } from "neverthrow";
 import * as R from "remeda";
 import type { Deps, Plugin } from "../../types/index.ts";
 
-import { memoryTools } from "../../domains/memory/tools.ts";
-import { metricsTools } from "../../domains/metrics/tools.ts";
+import { definitions } from "./tools/index.ts";
 import { NO_RESPONSE_MESSAGE, REFUSAL_MESSAGE } from "../../services/llm.ts";
 import { makeIntakePrompt, makeSystemPrompt } from "./prompt.ts";
 import { configSchema, resolveConfig, type TelegramConfig } from "./schema.ts";
 import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
 import { makeFooter } from "./footer.ts";
-import { makeRunCall } from "./run-call.ts";
 import { runToolLoop } from "./tool-loop.ts";
 import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { sendDailyBriefing } from "./briefing.ts";
@@ -137,18 +135,19 @@ export const handleMessage = async (
         const run = runToolLoop({
           generate: llm.generate,
           log,
-          runCall: makeRunCall({
+          toolContext: {
             memory,
             metrics,
             log,
-            ctx: { today: todayStr, pluginConfig: telegramConfig ?? undefined },
-          }),
+            today: todayStr,
+            pluginConfig: telegramConfig ?? undefined,
+          },
         });
 
         return run({
           systemPrompt,
           messages: messagesDomain.mapToLLM(history),
-          tools: [...memoryTools, ...metricsTools],
+          tools: definitions,
         });
       });
     })
