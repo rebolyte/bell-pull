@@ -262,21 +262,18 @@ export type EditMemoryResult = { id: number; status: "updated" | "not_found" | "
 
 export type DeleteMemoryResult = { id: number; status: "deleted" | "not_found" };
 
-const dedupeKey = (date: string | null | undefined, text: string) =>
-  JSON.stringify([date ?? null, text]);
+const memoryKey = (memory: NewMemory) => JSON.stringify([memory.date ?? null, memory.text]);
 
-const findSkipped = (inputs: NewMemory[], inserted: SavedMemory[]): NewMemory[] => {
-  const insertedKeys = new Set(inserted.map((m) => dedupeKey(m.date, m.text)));
-  return inputs.filter((m) => !insertedKeys.has(dedupeKey(m.date, m.text)));
-};
+type WrittenMemory = SavedMemory & { externalId: string | null };
 
-const splitInBatchRepeats = (inputs: NewMemory[]) => {
-  const isFirst = (m: NewMemory, i: number) =>
-    inputs.findIndex((o) => dedupeKey(o.date, o.text) === dedupeKey(m.date, m.text)) === i;
-  return {
-    firsts: inputs.filter(isFirst),
-    repeats: inputs.filter((m, i) => !isFirst(m, i)),
-  };
+const creationResult = (input: NewMemory[], rows: WrittenMemory[]): CreateMemoriesResult => {
+  const inserted = new Set(rows.filter((row) => row.externalId === null).map(memoryKey));
+  const ordinary = input.filter((memory) => memory.externalId == null);
+  const groups = R.groupBy(ordinary, memoryKey);
+  const skipped = Object.entries(groups).flatMap(([key, items]) =>
+    inserted.has(key) ? items.slice(1) : items,
+  );
+  return { saved: rows.map((row) => R.omit(row, ["externalId"])), skipped };
 };
 
 const createMemories =
@@ -287,83 +284,31 @@ const createMemories =
   ): ResultAsync<CreateMemoriesResult, AppError> => {
     if (R.isEmpty(memories)) return okAsync({ saved: [], skipped: [] });
 
-    const toRow = (memory: NewMemory) =>
+    const rows = memories.map((memory) =>
       toInsert({
         ...memory,
         source: pluginConfig?.pluginName,
         sourcePluginId: pluginConfig?.id,
-      });
-
-    const [withExtId, allWithoutExtId] = R.partition(memories, (m) => !!m.externalId);
-    const { firsts: withoutExtId, repeats } = splitInBatchRepeats(allWithoutExtId);
-    const source = pluginConfig?.pluginName ?? null;
-
-    const findExisting = (): Promise<Set<string>> => {
-      const texts = withoutExtId.map((m) => m.text);
-      if (R.isEmpty(texts)) return Promise.resolve(new Set());
-      return db
-        .selectFrom("memories")
-        .select(["text", "date"])
-        .where("source", source === null ? "is" : "=", source)
-        .where("externalId", "is", null)
-        .where("text", "in", texts)
-        .execute()
-        .then((rows) => new Set(rows.map((r) => dedupeKey(r.date, r.text))));
-    };
-
-    const upsertWithExtId = (): Promise<SavedMemory[]> =>
-      R.isEmpty(withExtId)
-        ? Promise.resolve([])
-        : db
-            .insertInto("memories")
-            .values(withExtId.map(toRow))
-            .onConflict((oc) =>
-              oc
-                .columns(["source", "externalId"])
-                .where("externalId", "is not", null)
-                .doUpdateSet({
-                  date: sql`excluded.date`,
-                  text: sql`excluded.text`,
-                  tags: sql`excluded.tags`,
-                  original: sql`excluded.original`,
-                }),
-            )
-            .returning(["id", "text", "date"])
-            .execute();
-
-    const insertWithoutExtId = (toInsert: NewMemory[]): Promise<SavedMemory[]> =>
-      R.isEmpty(toInsert)
-        ? Promise.resolve([])
-        : db
-            .insertInto("memories")
-            .values(toInsert.map(toRow))
-            .onConflict((oc) =>
-              // NOTE: to avoid duplicates, this will silently ignore conflicts; skipped rows are reported back
-              oc.columns(["source", "date", "text"]).where("externalId", "is", null).doNothing(),
-            )
-            .returning(["id", "text", "date"])
-            .execute();
-
-    return ResultAsync.fromPromise(
-      upsertWithExtId().then(async (upserted) => {
-        const existing = await findExisting();
-        const [alreadyStored, toInsert] = R.partition(withoutExtId, (m) =>
-          existing.has(dedupeKey(m.date, m.text)),
-        );
-        const inserted = await insertWithoutExtId(toInsert);
-        return {
-          saved: [...upserted, ...inserted],
-          skipped: [...alreadyStored, ...findSkipped(toInsert, inserted), ...repeats],
-        };
       }),
-      dbError("Failed to create memories"),
-    ).map(({ saved, skipped }) => {
-      log.info(`Saved ${saved.length} memories, skipped ${skipped.length}`, {
-        saved,
-        skipped,
-      });
-      return { saved, skipped };
-    });
+    );
+
+    // NOTE: to avoid duplicates, this will silently ignore conflicts; skipped rows are reported back
+    const statement = sql<WrittenMemory>`
+      ${db.insertInto("memories").values(rows)}
+      ON CONFLICT (source, external_id) WHERE external_id IS NOT NULL
+      DO UPDATE SET date = excluded.date, text = excluded.text,
+                    tags = excluded.tags, original = excluded.original
+      ON CONFLICT DO NOTHING
+      RETURNING id, text, date, external_id
+    `;
+
+    return ResultAsync.fromPromise(statement.execute(db), dbError("Failed to create memories")).map(
+      ({ rows }) => {
+        const result = creationResult(memories, rows);
+        log.info`Saved ${result.saved.length} memories, skipped ${result.skipped.length}`;
+        return result;
+      },
+    );
   };
 
 const editMemories =

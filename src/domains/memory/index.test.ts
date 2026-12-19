@@ -365,6 +365,19 @@ describe("Memory Domain", () => {
         expect(result.skipped).toEqual([plain]);
       });
 
+      it("concurrent undated creates save once and report one skip", async () => {
+        const memory = { text: "likes oat milk" };
+        const create = () => memoryDomain.createMemories([memory], pluginConfig);
+        const results = (await Promise.all([create(), create()])).map((r) => r._unsafeUnwrap());
+        const rows = await harness.db
+          .selectFrom("memories")
+          .select(["id", "date", "text"])
+          .execute();
+        expect(rows).toHaveLength(1);
+        expect(results.flatMap((r) => r.saved)).toEqual(rows);
+        expect(results.flatMap((r) => r.skipped)).toEqual([memory]);
+      });
+
       it("skips repeated undated memory for same source", async () => {
         const memory = { text: "likes oat milk" };
         await memoryDomain.createMemories([memory], pluginConfig);
@@ -420,14 +433,25 @@ describe("Memory Domain", () => {
         expect(result.saved).toHaveLength(1);
       });
 
-      it("inserts in-batch undated repeat once and reports the repeat", async () => {
-        const memory = { text: "likes oat milk" };
+      it("keeps the first ordinary memory and separate imported data for the same text", async () => {
+        const memory = { text: "likes oat milk", tags: ["home"] };
+        const repeat = { ...memory, tags: ["work"] };
+        const imported = { ...memory, externalId: "event", original: "event data" };
         const result = (
-          await memoryDomain.createMemories([memory, memory], pluginConfig)
+          await memoryDomain.createMemories([memory, imported, repeat], pluginConfig)
         )._unsafeUnwrap();
 
-        expect(result.saved).toHaveLength(1);
-        expect(result.skipped).toEqual([memory]);
+        expect(result.saved).toHaveLength(2);
+        expect(result.skipped).toEqual([repeat]);
+        const rows = await harness.db
+          .selectFrom("memories")
+          .select(["tags", "source", "sourcePluginId", "original"])
+          .orderBy("id")
+          .execute();
+        expect(rows).toEqual([
+          { tags: '["home"]', source: "test-plugin", sourcePluginId: 1, original: null },
+          { tags: '["home"]', source: "test-plugin", sourcePluginId: 1, original: "event data" },
+        ]);
       });
 
       it("inserts in-batch dated repeat once and reports the repeat", async () => {

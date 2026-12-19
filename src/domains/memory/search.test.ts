@@ -12,6 +12,7 @@ import { makeMemoryDomain, type MemoryDomain } from "./index.ts";
 
 const MIGRATION_5 = "0005_memories_trigger_and_cron_log";
 const MIGRATION_6 = "0006_memories_fts";
+const MIGRATION_7 = "0007_memory_uniqueness";
 
 const pluginConfig: PluginConfig = {
   id: 1,
@@ -164,6 +165,62 @@ describe("memory search", () => {
         db,
       );
       await db.destroy();
+    });
+
+    it("reports conflicting IDs without removing existing memories", async () => {
+      const db = createDatabase(":memory:");
+      const m = migrator(db);
+      try {
+        expect((await m.migrateTo(MIGRATION_6)).error).toBeUndefined();
+        const originals = [
+          { id: 12, text: "Tea", tags: '["home"]' },
+          { id: 23, text: "Tea", tags: '["work"]' },
+        ];
+        await db.insertInto("memories").values(originals).execute();
+        const result = await m.migrateTo(MIGRATION_7);
+        expect(String(result.error)).toContain("12,23");
+        expect(
+          await db.selectFrom("memories").select(["id", "text", "tags"]).orderBy("id").execute(),
+        ).toEqual(originals);
+      } finally {
+        await db.destroy();
+      }
+    });
+
+    it("enforces nullable keys across upgrade, rollback and re-upgrade", async () => {
+      const db = createDatabase(":memory:");
+      const m = migrator(db);
+      const insertTea = () =>
+        db
+          .insertInto("memories")
+          .values({ text: "Tea" })
+          .onConflict((oc) => oc.doNothing())
+          .returning("id")
+          .execute();
+      try {
+        expect((await m.migrateTo(MIGRATION_6)).error).toBeUndefined();
+        const [original] = await insertTea();
+        expect((await m.migrateTo(MIGRATION_7)).error).toBeUndefined();
+        expect(await insertTea()).toEqual([]);
+        await db
+          .insertInto("memories")
+          .values([
+            { text: "Tea", source: "" },
+            { text: "Tea", date: "" },
+          ])
+          .execute();
+        expect((await m.migrateTo(MIGRATION_6)).error).toBeUndefined();
+        const [duplicate] = await insertTea();
+        expect(duplicate.id).not.toBe(original.id);
+        await db.deleteFrom("memories").where("id", "=", duplicate.id).execute();
+        expect((await m.migrateTo(MIGRATION_7)).error).toBeUndefined();
+        expect(await insertTea()).toEqual([]);
+        await sql`INSERT INTO memories_fts(memories_fts, rank) VALUES('integrity-check', 1)`.execute(
+          db,
+        );
+      } finally {
+        await db.destroy();
+      }
     });
 
     it("down then up works", async () => {
