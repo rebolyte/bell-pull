@@ -2,15 +2,14 @@ import { type CommandContext, Context, webhookCallback as telegramWebhookCallbac
 import type { Plugin } from "../../types/index.ts";
 import { handleMessage, type BotDeps } from "./chat.ts";
 import { configSchema, type TelegramConfig } from "./schema.ts";
-import { extractContext, handleBotError, makeBot, onlyChat, sendAndStoreMessage } from "./lib.ts";
-import { withRetry } from "../../utils/retry.ts";
+import { extractContext, handleBotError, onlyChat, sendAndStoreMessage } from "./lib.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
 export { handleMessage, type BotDeps };
 
 export const handleStartCommand = async (
   ctx: CommandContext<Context>,
-  { config, log, messages: messagesDomain, retry = withRetry() }: BotDeps,
+  { config, log, messages: messagesDomain, telegram: { retry } }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
   const welcomeMessage =
@@ -29,7 +28,7 @@ export const handleStartCommand = async (
 
 export const handleHelpCommand = async (
   ctx: CommandContext<Context>,
-  { config, log, messages: messagesDomain, retry = withRetry() }: BotDeps,
+  { config, log, messages: messagesDomain, telegram: { retry } }: BotDeps,
 ) => {
   const msgCtx = extractContext(ctx);
   const helpMessage =
@@ -50,7 +49,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
   name: "telegram",
   configSchema,
   init: (apps, container) => {
-    const bot = makeBot({ config: container.config });
+    const bot = container.telegram.makeBot({ config: container.config });
 
     bot.use(onlyChat({ chatId: container.config.TELEGRAM_CHAT_ID, log: container.log }));
     bot.command("start", (ctx) => handleStartCommand(ctx, container));
@@ -69,7 +68,7 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
       fields: ["briefingPrompt"],
       schedule: config?.["telegram-send-daily-briefing-schedule"] ?? "0 9 * * *",
       run: (container, _job) => {
-        const bot = makeBot({ config: container.config });
+        const bot = container.telegram.makeBot({ config: container.config });
         return sendDailyBriefing(bot, container).map((chunks) => ({
           sent: chunks.length,
         }));

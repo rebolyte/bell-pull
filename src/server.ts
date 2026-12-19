@@ -78,11 +78,12 @@ export const makeServers = async (
     });
   });
 
-  adminApp.route("/api", makeApiRoutes(plugins));
-  adminApp.route("/dashboard", makeDashboardRoutes(plugins));
-  adminApp.route("/dashboard/plugins", makePluginRoutes(plugins));
-
   const enableCrons = opts.enableCrons !== false;
+
+  adminApp.route("/api", makeApiRoutes(plugins, { enableCrons }));
+  adminApp.route("/dashboard", makeDashboardRoutes(plugins));
+  adminApp.route("/dashboard/plugins", makePluginRoutes(plugins, { enableCrons }));
+
   const apps: ServerApps = { public: publicApp, admin: adminApp };
 
   for (const plugin of plugins) {

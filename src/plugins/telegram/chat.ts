@@ -2,7 +2,6 @@ import type { Context, Filter } from "grammy";
 import { DateTime } from "luxon";
 import { err, ok, type Result, ResultAsync } from "neverthrow";
 import type { Message } from "../../domains/messages/schema.ts";
-import type { RetryFn } from "../../utils/retry.ts";
 import { extractContext, handleBotError, sendAndStoreMessage, type MessageContext } from "./lib.ts";
 import { makeSystemPrompt } from "./prompt.ts";
 import { configSchema, resolveConfig } from "./schema.ts";
@@ -19,10 +18,8 @@ import type { ToolContext, Writes } from "./tools/define.ts";
 import { definitions, executeTools } from "./tools/index.ts";
 
 export type BotDeps = Deps<
-  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins"
-> & {
-  retry?: RetryFn;
-};
+  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins" | "telegram"
+>;
 
 type ChatTurn = {
   systemPrompt: string;
@@ -48,7 +45,7 @@ export async function handleMessage(ctx: Filter<Context, "message">, deps: BotDe
 
   const result = await respond(message, deps);
   if (result.isErr())
-    await handleBotError(result.error, message, deps.messages, deps.log, deps.retry);
+    await handleBotError(result.error, message, deps.messages, deps.log, deps.telegram.retry);
 }
 
 async function respond(
@@ -75,7 +72,7 @@ async function respond(
     ...reply.value,
     messagesDomain: deps.messages,
     config: deps.config,
-    retry: deps.retry,
+    retry: deps.telegram.retry,
   });
 }
 
