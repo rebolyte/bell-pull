@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import cron from "node-cron";
 import { makeFakeClaude, SENDER } from "./fake-claude.ts";
 import { parseForm, submission } from "./html-form.ts";
 import { parseTurn } from "./script.ts";
@@ -251,6 +252,9 @@ describe("dashboard", () => {
       apology: "So sorry.",
       "telegram-send-daily-briefing-enabled": true,
     });
+    expect([...cron.getTasks().values()].map((task) => task.name)).not.toContain(
+      "telegram-send-daily-briefing",
+    );
   });
 
   it("turns a cron job off with its checkbox", async () => {

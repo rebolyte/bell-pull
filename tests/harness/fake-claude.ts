@@ -46,6 +46,12 @@ const textOf = (content: unknown): string =>
 
 const quote = (s: string) => JSON.stringify(s);
 
+const shape = (message: unknown): string => {
+  const { role, content } = (message ?? {}) as { role?: string; content?: unknown };
+  const kinds = Array.isArray(content) ? content.map((b) => b?.type).join(", ") : typeof content;
+  return `${role} [${kinds}]`;
+};
+
 const systemOf = (request: StreamRequest) => request.system ?? "";
 
 const parseHistory = (request: StreamRequest): Step[] =>
@@ -113,7 +119,7 @@ export const makeFakeClaude = () => {
     const drift = replayed.findIndex((m, i) => !isDeepStrictEqual(m, earlier[i]));
     if (drift !== -1) {
       t.violations.push(
-        `message #${drift + 1} was not replayed exactly (assistant blocks, thinking included, must come back unchanged): got ${JSON.stringify(earlier[drift])}`,
+        `message #${drift + 1} was not replayed exactly (assistant blocks, thinking included, must come back unchanged): expected ${shape(replayed[drift])}, got ${shape(earlier[drift])}`,
       );
     }
 
