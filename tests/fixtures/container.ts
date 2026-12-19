@@ -1,7 +1,8 @@
 import type { Context, Filter } from "grammy";
 import { createTestDb } from "../../src/utils/harness.ts";
 import { bootstrap } from "../../src/container.ts";
-import type { Container, Services } from "../../src/types/index.ts";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { Container, TelegramRuntime } from "../../src/types/index.ts";
 import type { Database } from "../../src/services/database.ts";
 import type { AppConfig } from "../../src/services/config.ts";
 import { makeLlmService } from "../../src/services/llm.ts";
@@ -37,25 +38,33 @@ export type TestHarness = {
   [Symbol.asyncDispose]: () => Promise<void>;
 };
 
+export const buildTestContainer = (parts: {
+  db: Database;
+  config: AppConfig;
+  anthropic: Anthropic;
+  telegram: TelegramRuntime;
+}): Container =>
+  bootstrap({
+    config: parts.config,
+    db: parts.db,
+    log: silentLogger,
+    llm: makeLlmService(parts.config, silentLogger, { anthropic: parts.anthropic }),
+    telegram: parts.telegram,
+  });
+
 export const createTestHarness = async (opts: TestContainerOptions = {}): Promise<TestHarness> => {
   const db = opts.db ?? (await createTestDb());
   const config = { ...testConfig, ...opts.config };
   const mockAnthropic = createMockAnthropic(opts.anthropic);
   const mockApi = createMockTelegramApi(opts.telegram);
-
   const fastRetry = withRetry({ attempts: 3, delayMs: 10 });
 
-  const services: Services = {
-    config,
+  const container = buildTestContainer({
     db,
-    log: silentLogger,
-    llm: makeLlmService(config, silentLogger, {
-      anthropic: mockAnthropic.client,
-    }),
+    config,
+    anthropic: mockAnthropic.client,
     telegram: { makeBot, retry: fastRetry },
-  };
-
-  const container = bootstrap(services);
+  });
 
   const deps: BotDeps = { ...container, retry: fastRetry };
 
