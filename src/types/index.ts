@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import type * as z from "zod";
 import { ResultAsync } from "neverthrow";
 import { OAuth2Tokens } from "arctic";
+import type { Bot } from "grammy";
 import type { MessagesDomain } from "../domains/messages/index.ts";
 import type { MemoryDomain } from "../domains/memory/index.ts";
 import type { MetricsDomain } from "../domains/metrics/index.ts";
@@ -12,6 +13,12 @@ import type { AppConfig } from "../services/config.ts";
 import type { LLMService } from "../services/llm.ts";
 import type { Logger } from "../services/logger.ts";
 import type { AppError } from "../errors.ts";
+import type { RetryFn } from "../utils/retry.ts";
+
+export type TelegramRuntime = {
+  makeBot: (deps: { config: AppConfig }) => Bot;
+  retry: RetryFn;
+};
 
 // the "container"
 export type Services = {
@@ -19,6 +26,7 @@ export type Services = {
   db: Database;
   log: Logger;
   llm: LLMService;
+  telegram: TelegramRuntime;
 };
 
 export type Domains = {

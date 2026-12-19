@@ -6,7 +6,7 @@ type MessageResponse = Anthropic.Messages.Message;
 type StreamResponse = { finalMessage: () => Promise<MessageResponse> };
 type ContentBlock = Anthropic.Messages.ContentBlock;
 
-type StreamRequest = Omit<Anthropic.MessageCreateParams, "system" | "tools"> & {
+export type StreamRequest = Omit<Anthropic.MessageCreateParams, "system" | "tools"> & {
   system?: string;
   tools?: Anthropic.Tool[];
 };

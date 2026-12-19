@@ -8,6 +8,8 @@ import { createDatabase } from "./services/database.ts";
 import { makeLogger } from "./services/logger.ts";
 import { createConfig } from "./services/config.ts";
 import { makeLlmService } from "./services/llm.ts";
+import { makeBot } from "./plugins/telegram/lib.ts";
+import { withRetry } from "./utils/retry.ts";
 
 export const bootstrap = (svcs: Services): Container => {
   // no cast: the return type checks every domain is present, and const ordering
@@ -36,5 +38,6 @@ export const makeContainer = async (): Promise<Container> => {
     db: createDatabase(config.DATABASE_PATH),
     log,
     llm: makeLlmService(config, log),
+    telegram: { makeBot, retry: withRetry() },
   });
 };

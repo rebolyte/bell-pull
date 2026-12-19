@@ -8,7 +8,7 @@ import { AppError, appError } from "../../errors.ts";
 import type { Deps } from "../../types/index.ts";
 import type { CategorizedMemories } from "../../domains/memory/schema.ts";
 
-type BriefingDeps = Deps<"config" | "llm" | "memory" | "messages" | "plugins">;
+type BriefingDeps = Deps<"config" | "llm" | "memory" | "messages" | "plugins" | "telegram">;
 
 const weekDayCheatsheet = (today: DateTime): string =>
   Array.from({ length: 7 }, (_, i) => {
@@ -62,6 +62,7 @@ export const sendDailyBriefing = (
         content,
         messagesDomain: deps.messages,
         config: deps.config,
+        retry: deps.telegram.retry,
       }),
     );
 };

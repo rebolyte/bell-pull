@@ -2,6 +2,7 @@ import { describe, it } from "bun:test";
 import { expect } from "bun:test";
 import { DateTime } from "luxon";
 import { createTestHarness } from "../../../tests/fixtures/container.ts";
+import { says, startApp } from "../../../tests/harness/index.ts";
 import { sendDailyBriefing } from "./briefing.ts";
 
 const makeMockBot = (mockApi: { sendMessage: unknown }) => ({ api: mockApi }) as any;
@@ -123,23 +124,6 @@ describe("Daily Briefing", () => {
       }
     });
 
-    it("stores bot response in message history", async () => {
-      const h = await createTestHarness({
-        anthropic: { responses: ["Good morning!"] },
-      });
-
-      try {
-        await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "test-chat-123");
-
-        const history = (
-          await h.container.messages.getChatHistory({ chatId: "test-chat-123" })
-        )._unsafeUnwrap();
-        expect(history[0]).toMatchObject({ isBot: true, message: "Good morning!" });
-      } finally {
-        await h.cleanup();
-      }
-    });
-
     it("separates dated and undated memories in prompt", async () => {
       const h = await createTestHarness({
         anthropic: { responses: ["Briefing."] },
@@ -165,5 +149,16 @@ describe("Daily Briefing", () => {
         await h.cleanup();
       }
     });
+  });
+});
+
+describe("Daily briefing job", () => {
+  it("retries delivery, sends to the configured chat and stores the reply", async () => {
+    await using app = await startApp({ failSends: 1, memories: [{ text: "Likes tea" }] });
+
+    await app.dashboard.runJob("telegram-send-daily-briefing", says("Good morning, sir."));
+
+    expect(app.telegram.attempts()).toBe(2);
+    expect(await app.chat()).toEqual([says("Good morning, sir.")]);
   });
 });
