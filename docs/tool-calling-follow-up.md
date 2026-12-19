@@ -1,10 +1,92 @@
 # Sol's plan for simplifying Telegram tool calls
 
-Start from `claude/tool-calling-plan` at `025d419` or a descendant. Read [the original design](tool-calling-plan.md#35-option-b-closed-loop-recommended) for the protocol. The goal is to let a reader trace one Telegram message through Claude, SQLite and the final reply, and trust what the bot says happened.
+A user can chat, recall an old fact or request changes. Claude can take several steps. Each step sees what actually happened in SQLite. Only the completed reply or a fallback reaches Telegram and history.
+
+## Design the caller first
+
+Keep one public interface for Telegram chat, `handleMessage(ctx, deps): Promise<void>`. The caller supplies an authorized update and the existing dependencies. Completion means delivery and history writes have settled, including any error reply.
+
+Use ordinary `async` functions returning `Promise<Result<T, AppError>>` for the private workflow. Await the existing `ResultAsync` operations directly. The following sketches show the intended control flow.
+
+```ts
+async function respond(message: MessageContext, deps: BotDeps) {
+  const stored = await deps.messages.storeChatMessage(incomingMessage(message));
+  if (stored.isErr()) return err(stored.error);
+
+  const turn = await startTurn(stored.value, deps);
+  if (turn.isErr()) return err(turn.error);
+
+  const reply = await answer(turn.value, deps);
+  if (reply.isErr()) return err(reply.error);
+
+  return sendAndStoreMessage({
+    msgCtx: message,
+    ...reply.value,
+    messagesDomain: deps.messages,
+    config: deps.config,
+    retry: deps.retry,
+  });
+}
+```
+
+`handleMessage` filters commands, awaits this workflow and handles an error once. Keep the interesting decisions visible in ordinary named functions at file scope. Remove callbacks that only pass values to another callback.
+
+| Where to look | What belongs there |
+| --- | --- |
+| Telegram chat | Store the incoming message, read settings and the local date once, load context, ask Claude and deliver. `answer` returns `{ content, footer? }`. The handler never sees tool calls, rounds or stop reasons. |
+| Telegram prompt and reply formatting | Pure functions turn loaded data into instructions and completed results into user-facing text. |
+| Chat tools | The six operations Claude can request, their validation, execution order and safe result text. Group entries by memories and metrics. |
+| Memory and metrics domains | SQLite operations, identity, deduplication and authoritative write results shared with importers. |
+| Existing LLM module | Send one request, decode blocks and report usage. Briefings and retrospectives keep using `generateText`. |
+
+**Keep the loop private to chat.** Only Telegram chat needs it today. Keep the clock, SQLite, Claude and delivery effects in the workflow. Reuse the real domains with in-memory SQLite and the existing Claude and Telegram mock adapters. A second tool-using caller would justify reconsidering the seam.
+
+**Keep the loop flat.** Keep the prompt and definitions fixed. Only the transcript, round number and write totals change between requests. Put the stop decisions before the first possible write.
+
+```ts
+async function answer(turn: ChatTurn, deps: ChatDeps): Promise<Result<Reply, AppError>> {
+  const final = turn.round === 4;
+  const response = await deps.llm.generate(requestFor(turn, final));
+  if (response.isErr()) {
+    if (turn.round === 0) return err(response.error);
+    return ok(fallback(turn.writes));
+  }
+
+  const { stopReason, text, toolCalls, content } = response.value;
+  if (stopReason === "refusal") return ok(refusal(turn.writes));
+  if (stopReason === "max_tokens") return ok(fallback(turn.writes));
+  if (toolCalls.length === 0) return ok(completedReply(text, turn.writes));
+  if (final) return ok(fallback(turn.writes));
+
+  const results = await executeTools(toolCalls, turn.toolContext);
+  return answer(nextTurn(turn, content, results), deps);
+}
+```
+
+`startTurn` prepares round zero. Its tool context contains only the date, source, memory, metrics and logger. `completedReply` handles blank text. `nextTurn` is pure. It appends the original assistant content and one user message containing this round's results, adds write totals and advances the round.
+
+**Give each tool one home.** Keep the schema, instructions, operation and result formatting together. For example, the memory tools list includes this entry.
+
+```ts
+defineTool({
+  name: "create_memories",
+  description: "Save new facts, preferences and events the user wants remembered.",
+  schema: createInput,
+  async execute({ memories }, { memory, pluginConfig }) {
+    const result = await memory.createMemories(memories, pluginConfig);
+    if (result.isErr()) return failedSave(result.error, memories.length);
+    return describeSavedMemories(result.value);
+  },
+});
+```
+
+Use one static list. A small `defineTool` pairs the generated strict definition with a function that accepts unknown input, validates once and calls the typed executor. Pass the current date, source and domain dependencies at execution time. Advertise `tools.map(tool => tool.definition)` and look up `tools.find(tool => tool.definition.name === call.name)` from that same list. Attach Claude's call ID in one place. The loop needs only the ordered results for this round and their write totals.
+
+**Deletion test.** Remove `makeRunCall`, its file, the injected `runCall` callback, separate schema and description maps, `Parsed`, `ToolAction`, `makeParser`, `runParsed` and the two domain dispatch switches. Adding a seventh tool for an existing domain should require one entry and its behavior test. The handler, loop and routing logic should have zero edits.
 
 ## Preserve rollback points
 
-- Work forward from the current tip. Make one new commit per numbered step. Keep fixes and their regression tests together. Never amend, rebase, squash, reset or force-push this history.
+- Work forward from the current tip of `claude/tool-calling-plan`. The original implementation is at `025d419` and the first handoff at `d8e3ba5`. Make one new commit per numbered step. Keep fixes and their regression tests together. Never amend, rebase, squash, reset or force-push this history.
 - Run `mise run test --dots` before starting. The review baseline was 284 passing tests. For each bug, reproduce the failure first. For refactors, establish passing behavior tests before removing old coverage.
 - Before each commit run `mise run test --dots`, `mise run ts:check`, `mise run lint` and `git diff --check`. Review the staged diff. Record each commit SHA in the handoff.
 - To inspect an earlier version, use a separate worktree with a disposable database. To undo changes on this branch, use `git revert` newest first. See step 7 for database rollback.
@@ -17,35 +99,39 @@ In `src/domains/messages/index.ts`, order by `createdAt DESC, id DESC` before ap
 
 Verify equal timestamps explicitly. Claude must receive the older question, its answer, then the current question. With a limit of two, the query must retain the newest two rows.
 
-### 2. Send only completed replies
+### 2. Put the tests at the chat interface
 
-In `src/plugins/telegram/tool-loop.ts`, remove `earlierText`, `finalText`, `hasFailures` and `replied`. Return a discriminated result carrying outcomes and either completed text or a stop reason. Use early returns. Keep the first network failure on the existing error path. Preserve completed writes on later failures.
+Use `telegram-flow.test.ts` through `handleMessage`. Expose typed captured requests in `tests/fixtures/mocks.ts`. Move distinct protocol cases out of the second scripted loop harness, then retire that harness. Replace tests of old behavior alongside each fix.
 
-Keep four tool rounds and one forced text request. Execute calls sequentially, replay the exact assistant blocks and send one ordered user message containing every result. Keep system and tools stable. Treat refusal and truncation as terminal, including text-only truncation.
+Verify a search finds a memory omitted from the prompt. Have the scripted Claude adapter read the ID from the actual result before requesting the edit. Assert the intended row changed, a second row stayed intact, and the next conversation contains only ordered user and reply text. Check a pair of dependent operations in one response, such as an edit followed by a search for the new text, to prove execution order.
 
-Verify a skipped duplicate followed by empty text never sends or stores the pre-tool claim “I saved a new note.” Verify fallback after a real save reports the saved change. Assert zero writes from refused, truncated or over-limit calls.
+### 3. Replace the dispatcher with executable tools
 
-### 3. Make the footer reflect actual writes
+Implement the single list above. Move the model-facing definitions beside the chat workflow, grouped by domain. Keep the existing domain operations callable independently. Remove the old routing and parser tests in this commit.
 
-In `src/domains/tools.ts` and `src/plugins/telegram/footer.ts`, keep one flat list of outcomes. Carry call ID, content, API error status and write counts. Keep result formatting pure. Remove `isCorrected` and the scan across later rounds.
+Verify the six advertised definitions have unique names, strict mode, closed nested objects, required fields and integer IDs. Exercise each through chat. Unknown names including `toString` and invalid input must produce error results without writes. Make the first write fail and the second succeed. Assert both result IDs, safe contents, error flags, persisted rows and Telegram output.
 
-Count successful writes and failed write attempts, including missing targets. Skips, searches and input validation contribute zero. Still return validation and search errors to Claude. Show counts for failed writes, fallback after writes and debug mode. Keep the footer out of history.
+### 4. Flatten the conversation and report what happened
 
-Verify failed delete #99 followed by successful delete #1 shows one change and one failure. Invalid input followed by a valid save yields a clean reply. A failed search alone produces no write footer.
+Implement `answer` with four tool rounds and one forced text request. Execute calls sequentially, replay the exact assistant blocks and send one ordered user message containing every result. Keep system and tools stable. Remove `earlierText`, `finalText`, `hasFailures`, `replied`, nested outcome arrays and `isCorrected`.
 
-### 4. Define each tool once
+| Situation | Required behavior |
+| --- | --- |
+| Plain chat | Send the completed text after one request. |
+| Refusal, truncation or calls beyond the cap | Execute zero calls from that response. Use the appropriate fallback, including for text-only truncation. |
+| Skipped duplicate followed by empty final text | Send a fallback. The pre-tool claim “I saved a new note” must never reach delivery or history. |
+| First generation fails | Return the error for the existing bot error path. |
+| Later generation fails after a save | Preserve the row. Send fallback with the saved count. |
+| Delete #99 fails, then delete #1 succeeds | Report one change and one failed attempt. |
+| Invalid input followed by a valid save, or a search failure | Report the error to Claude. Validation, searches and skips contribute zero failed writes. |
 
-In `src/domains/{memory,metrics}/tools.ts`, colocate each name, description, strict Zod schema and typed executor. Derive the advertised definitions and dispatcher from those same six entries. Validate once. Handle unknown names once, including inherited object keys. Remove redundant parser types, switches and Telegram routing in `run-call.ts` as they become unnecessary.
+Count actual changes and failed write attempts, including missing targets. Show nonzero counts for failed writes, fallback after writes and debug mode. Keep the footer out of history.
 
-Keep validation and formatting pure. Bind the domain operations, logger and request context at the edge. Keep database errors as values and expose only safe summaries to Claude.
+### 5. Make the handler read top to bottom
 
-Verify the generated definitions have strict mode, closed nested objects, required fields and integer IDs. In one response make the first write fail and the second succeed. Assert both result IDs, contents, error flags, persisted rows and Telegram output.
+Wire the workflow above. Read the Telegram config once and reuse its source metadata. Load memories, ordered history and top metrics together. Pass the same local date to prompt selection, prompt formatting and metric defaults. Make `handleBotError` return its delivery promise and await it. Keep retries scoped to delivery.
 
-### 5. Make prompt construction explicit
-
-Move the memory list, omitted count, intake decision and metrics section from `handleMessage` into a pure prompt builder. Pass today's date from the handler. Tell Claude to search for missing information even when nothing needs saving.
-
-Verify intake uses the total memory count. Seed a memory outside the prompt window, assert the search result contains its actual ID and text, then edit that ID and verify the persisted change. Inspect the exact tool result in the next request. A scripted response proves the protocol. Step 9 checks model choice.
+Verify intake uses the total memory count, omitted memories are discoverable, and recall is encouraged even when nothing needs saving. Verify a delivery retry never repeats a tool write. Hold an error reply pending and check the handler awaits it.
 
 ### 6. Give the domains ownership of write results
 
@@ -67,7 +153,7 @@ Git rollback leaves SQLite state in place. Verify the old writer against the upg
 
 ### 8. Remove tests that duplicate coverage or pass for the wrong reason
 
-Use `telegram-flow.test.ts` and the existing SQLite harness as the primary specification. Expose typed captured requests in `tests/fixtures/mocks.ts`. Remove the second scripted loop harness once its distinct cases are covered. Keep direct tests for pure rules and SQLite behavior. Drop obsolete parser tests, exact log counts and redundant LLM block tests.
+Keep direct tests for pure rules and SQLite behavior. Drop exact log counts and redundant LLM block tests.
 
 - Keep the 60-row search limit test. Remove the one-row clamp claim.
 - Start date-clearing tests with a dated row and read back both date and text.
