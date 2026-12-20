@@ -37,7 +37,7 @@ Pre-commit validates staged files, lints JavaScript and TypeScript, and checks f
 3. Open the interactive dashboard:
 
    ```
-   http://localhost:8000/api/dashboard
+   http://localhost:8001
    ```
 
 ## Deployment

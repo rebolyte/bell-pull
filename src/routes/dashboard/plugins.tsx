@@ -57,7 +57,6 @@ const getPluginsList = async (
       hasOAuth: !!plugin.oauth,
       configured: !!stored,
       fields,
-      jsonSchema: null,
       cronJobs: cronJobs.length > 0 ? cronJobs : undefined,
     };
   });

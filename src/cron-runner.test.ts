@@ -149,9 +149,11 @@ describe("cron-runner", () => {
     const enable = await request("/config", {
       "dashboard-job-enabled": "on",
       "other-job-enabled": "on",
+      "other-job-schedule": "30 6 * * *",
     });
     expect(enable.headers.get("Location")).toEndWith("?flash=saved");
     expect(getCronExpression(getTask("dashboard-job"))).toBe(legacy["dashboard-job-schedule"]);
+    expect(getCronExpression(getTask("other-job"))).toBe("30 6 * * *");
   });
 
   it("schedules nothing when saving settings with crons off", async () => {
@@ -170,35 +172,6 @@ describe("cron-runner", () => {
     });
     expect(saved.headers.get("Location")).toEndWith("?flash=saved");
 
-    const { PluginsRpcService } = await import("./services/plugins-rpc.ts");
-    // oxlint-disable-next-line typescript/no-explicit-any
-    const rpc = new PluginsRpcService(h.container, [plugin as Plugin<any>], false);
-    expect((await rpc.setPluginConfig(plugin.name, {})).success).toBe(true);
-
     expect([...cron.getTasks().values()].some((task) => task.name === "quiet-job")).toBe(false);
-  });
-
-  describe("setPluginConfig RPC triggers reregistration", () => {
-    it("updates cron schedule via RPC", async () => {
-      const plugin = makeFakePlugin({
-        name: "rpc-plugin",
-        cronJobs: (config: Record<string, unknown>) => [
-          makeFakeJob("rpc-job", (config["rpc-job-schedule"] as string) ?? "0 9 * * *"),
-        ],
-      });
-
-      await registerPluginCrons(plugin, h.container);
-
-      const { PluginsRpcService } = await import("./services/plugins-rpc.ts");
-      // oxlint-disable-next-line typescript/no-explicit-any
-      const rpc = new PluginsRpcService(h.container, [plugin as Plugin<any>]);
-      const result = await rpc.setPluginConfig("rpc-plugin", {
-        "rpc-job-schedule": "30 6 * * *",
-      });
-      expect(result.success).toBe(true);
-
-      const task = [...cron.getTasks().values()].find((t) => t.name === "rpc-job");
-      expect(getCronExpression(task)).toBe("30 6 * * *");
-    });
   });
 });

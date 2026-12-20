@@ -41,15 +41,14 @@ describe("Integration Test: Server Lifecycle", () => {
     expect(data.status).toBe("healthy");
   });
 
-  it("RPC on admin", async () => {
-    const { newHttpBatchRpcSession } = await import("capnweb");
-    const session = (newHttpBatchRpcSession as any)(`${adminUrl}/api/rpc`);
-    const n = await session.getCounter();
-    expect(typeof n).toBe("number");
+  it("Admin root redirects to dashboard", async () => {
+    const res = await fetch(adminUrl, { redirect: "manual" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/dashboard");
   });
 
   it("Public 404 on admin routes", async () => {
-    const res = await fetch(`${publicUrl}/api/rpc`, { method: "POST" });
+    const res = await fetch(`${publicUrl}/dashboard`);
     expect(res.status).toBe(404);
     await res.body?.cancel();
   });
