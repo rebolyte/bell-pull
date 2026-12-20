@@ -20,14 +20,18 @@ const applyChanges = (controls: Control[], changes: FormChanges): Control[] => {
 };
 
 export const makeDashboard = (admin: Hono<HonoEnv>) => {
+  const origin = { origin: "http://localhost" };
+  const req = (path: string, init: RequestInit = {}) =>
+    admin.request(path, { ...init, headers: { ...origin, ...init.headers } });
+
   const page = (plugin: string) => `/dashboard/plugins/${plugin}`;
 
-  const view = async (path: string) => (await admin.request(`/dashboard/${path}`)).text();
+  const view = async (path: string) => (await req(`/dashboard/${path}`)).text();
 
   const submit = async (formPage: string, action: string, changes: FormChanges) => {
-    const html = await (await admin.request(formPage)).text();
+    const html = await (await req(formPage)).text();
     const controls = applyChanges(await parseForm(html), changes);
-    const res = await admin.request(action, {
+    const res = await req(action, {
       method: "POST",
       body: new URLSearchParams(submission(controls)),
     });
@@ -40,7 +44,7 @@ export const makeDashboard = (admin: Hono<HonoEnv>) => {
     deletableMemories: async () =>
       [...(await view("memories")).matchAll(/hx-delete="([^"]*)"/g)].map((m) => m[1]),
 
-    deleteMemory: (id: number) => admin.request(`/dashboard/memories/${id}`, { method: "DELETE" }),
+    deleteMemory: (id: number) => req(`/dashboard/memories/${id}`, { method: "DELETE" }),
 
     save: (plugin: string, changes: FormChanges) =>
       submit(page(plugin), `${page(plugin)}/config`, changes),
@@ -49,7 +53,7 @@ export const makeDashboard = (admin: Hono<HonoEnv>) => {
       submit("/dashboard/general", "/dashboard/general", changes),
 
     runJob: async (plugin: string, job: string) => {
-      const res = await admin.request(`${page(plugin)}/cron/${job}/run`, { method: "POST" });
+      const res = await req(`${page(plugin)}/cron/${job}/run`, { method: "POST" });
       return (await res.text()).match(/badge-error" title="([^"]*)"/)?.[1] ?? null;
     },
   };

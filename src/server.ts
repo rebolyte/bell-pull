@@ -1,6 +1,9 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
+import { HTTPException } from "hono/http-exception";
 import { honoLogger } from "@logtape/hono";
+import { basicAuth } from "hono/basic-auth";
 import { cors } from "hono/cors";
+import { csrf } from "hono/csrf";
 import { serveStatic } from "hono/bun";
 import type { Container, HonoEnv, ServerApps } from "./types/index.ts";
 import { makeApiRoutes } from "./routes/api.tsx";
@@ -14,11 +17,11 @@ export interface ServerOptions {
   enableCrons?: boolean;
 }
 
-const makeBaseApp = (container: Container): Hono<HonoEnv> => {
+const makeBaseApp = (container: Container, guards: MiddlewareHandler[]): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
 
   app.use(honoLogger({ category: ["app", "hono"] }));
-  app.use("*", cors());
+  guards.forEach((guard) => app.use("*", guard));
   app.use("*", async (c, next) => {
     c.set("container", container);
     await next();
@@ -27,6 +30,7 @@ const makeBaseApp = (container: Container): Hono<HonoEnv> => {
   app.get("/health", (c) => c.json({ status: "healthy", timestamp: new Date().toISOString() }));
 
   app.onError((err, c) => {
+    if (err instanceof HTTPException) return err.getResponse();
     container.log.error`Error: ${err.message}`;
     return c.json({ error: err.message }, 500);
   });
@@ -34,14 +38,28 @@ const makeBaseApp = (container: Container): Hono<HonoEnv> => {
   return app;
 };
 
+const parseBasicAuth = (raw: string | undefined) => {
+  const i = raw?.indexOf(":") ?? -1;
+  return raw && i > 0 ? { username: raw.slice(0, i), password: raw.slice(i + 1) } : null;
+};
+
+const skipHealth =
+  (guard: MiddlewareHandler): MiddlewareHandler =>
+  (c, next) =>
+    c.req.path === "/health" ? next() : guard(c, next);
+
 export const makeServers = async (
   container: Container,
   opts: ServerOptions = { enableCrons: true },
 ): Promise<ServerApps> => {
   await loadSettings(container);
 
-  const publicApp = makeBaseApp(container);
-  const adminApp = makeBaseApp(container);
+  const adminAuth = parseBasicAuth(container.config.ADMIN_BASIC_AUTH);
+  const publicApp = makeBaseApp(container, [cors()]);
+  const adminApp = makeBaseApp(container, [
+    csrf(),
+    ...(adminAuth ? [skipHealth(basicAuth(adminAuth))] : []),
+  ]);
 
   const staticRoot = new URL("./static", import.meta.url).pathname;
   adminApp.use(

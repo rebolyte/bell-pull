@@ -94,6 +94,8 @@ export const startApp = async (opts: StartAppOptions = {}) => {
     container,
     send,
     webhook,
+    admin: apps.admin,
+    public: apps.public,
     requests: claude.requests,
     telegram: telegram.state,
     dashboard: makeDashboard(apps.admin),
