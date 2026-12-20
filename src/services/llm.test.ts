@@ -127,4 +127,59 @@ describe("LLM service", () => {
     const { llm } = setup(new Error("boom"));
     expect((await llm.generate({ messages: user }))._unsafeUnwrapErr().type).toBe("llm");
   });
+
+  it("routes clearToolUses to the beta endpoint with the context management edit", async () => {
+    const calls: unknown[] = [];
+    const client = {
+      messages: {
+        stream: () => {
+          throw new Error("stable used");
+        },
+      },
+      beta: {
+        messages: {
+          stream: (request: unknown) => {
+            calls.push(request);
+            return {
+              finalMessage: () =>
+                Promise.resolve({
+                  ...makeMessageResponse("cleared"),
+                  context_management: {
+                    applied_edits: [
+                      {
+                        type: "clear_tool_uses_20250919",
+                        cleared_input_tokens: 10,
+                        cleared_tool_uses: 1,
+                      },
+                    ],
+                  },
+                }),
+            };
+          },
+        },
+      },
+    } as unknown as Anthropic;
+    const llm = makeLlmService(testConfig, silentLogger, { anthropic: client });
+
+    const reply = await llm.generate({ messages: user, clearToolUses: true });
+
+    expect(reply._unsafeUnwrap().text).toBe("cleared");
+    expect(calls[0]).toMatchObject({
+      betas: ["context-management-2025-06-27"],
+      context_management: { edits: [{ type: "clear_tool_uses_20250919" }] },
+      messages: user,
+    });
+  });
+
+  it("uses the stable endpoint without beta params by default", async () => {
+    const { llm, requests } = setup(makeMessageResponse("ok"));
+
+    await llm.generate({ messages: user });
+    await llm.generate({ messages: user, clearToolUses: false });
+
+    for (const request of requests) {
+      expect(request).not.toHaveProperty("betas");
+      expect(request).not.toHaveProperty("context_management");
+    }
+  });
 });

@@ -89,10 +89,10 @@ const mapToLLM = (
   history: Message[],
   { ensureUser = true }: { ensureUser?: boolean } = {},
 ): LLMMessageParam[] => {
-  const mapped = history.map((msg) =>
+  const mapped = history.flatMap((msg): LLMMessageParam[] =>
     msg.isBot
-      ? { role: "assistant" as const, content: msg.message }
-      : { role: "user" as const, content: `${msg.senderName} says: ${msg.message}` },
+      ? [...(msg.llmContext ?? []), { role: "assistant", content: msg.message }]
+      : [{ role: "user", content: `${msg.senderName} says: ${msg.message}` }],
   );
   const withHead: LLMMessageParam[] =
     mapped.at(0)?.role === "assistant"

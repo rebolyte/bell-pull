@@ -57,6 +57,8 @@ const MODEL_RATES: Record<string, RateCard[]> = {
 
 const DEFAULT_CARDS = flat(3, 15); // default to sonnet pricing
 
+const CONTEXT_MANAGEMENT_BETA = "context-management-2025-06-27";
+
 const CACHE_WRITE_MULTIPLIER = 1.25;
 const CACHE_READ_MULTIPLIER = 0.1;
 
@@ -112,6 +114,7 @@ const generate =
     toolChoice,
     effort = "low",
     cache = false,
+    clearToolUses = false,
   }: {
     messages: LLMMessageParam[];
     systemPrompt?: string;
@@ -119,6 +122,7 @@ const generate =
     tools?: Anthropic.Tool[];
     toolChoice?: Anthropic.ToolChoice;
     cache?: boolean;
+    clearToolUses?: boolean;
   }): ResultAsync<LLMReply, AppError> => {
     if (!R.isEmpty(messages) && messages.at(-1)?.role === "assistant") {
       return errAsync(
@@ -126,34 +130,57 @@ const generate =
       );
     }
 
-    return ResultAsync.fromPromise(
-      anthropic.messages
-        .stream({
-          model: config.ANTHROPIC_MODEL,
-          max_tokens: config.ANTHROPIC_MAX_TOKENS,
-          output_config: { effort },
-          messages,
-          ...(systemPromptOverride || systemPrompt
-            ? { system: systemPromptOverride || systemPrompt }
-            : {}),
-          ...(tools ? { tools } : {}),
-          ...(toolChoice ? { tool_choice: toolChoice } : {}),
-          ...(cache ? { cache_control: { type: "ephemeral" as const } } : {}),
-        })
-        .finalMessage(),
-      llmError("Claude API call failed"),
-    ).map((response) => {
-      if (response.stop_reason === "refusal") {
-        log.warn`LLM refused to generate ${{ stop_details: response.stop_details }}`;
-      }
+    const params = {
+      model: config.ANTHROPIC_MODEL,
+      max_tokens: config.ANTHROPIC_MAX_TOKENS,
+      output_config: { effort },
+      messages,
+      ...(systemPromptOverride || systemPrompt
+        ? { system: systemPromptOverride || systemPrompt }
+        : {}),
+      ...(tools ? { tools } : {}),
+      ...(toolChoice ? { tool_choice: toolChoice } : {}),
+      ...(cache ? { cache_control: { type: "ephemeral" as const } } : {}),
+    };
 
-      log.info`usage: ${{
-        ...response.usage,
-        cost: estimateCost(config.ANTHROPIC_MODEL, response.usage),
-      }}`;
+    const request: Promise<{
+      message: Anthropic.Message;
+      contextManagement?: Anthropic.Beta.Messages.BetaContextManagementResponse | null;
+    }> = clearToolUses
+      ? anthropic.beta.messages
+          .stream({
+            ...params,
+            betas: [CONTEXT_MANAGEMENT_BETA],
+            context_management: { edits: [{ type: "clear_tool_uses_20250919" }] },
+          })
+          .finalMessage()
+          .then((beta) => ({
+            message: beta as unknown as Anthropic.Message,
+            contextManagement: beta.context_management,
+          }))
+      : anthropic.messages
+          .stream(params)
+          .finalMessage()
+          .then((message) => ({ message }));
 
-      return toReply(response);
-    });
+    return ResultAsync.fromPromise(request, llmError("Claude API call failed")).map(
+      ({ message: response, contextManagement }) => {
+        if (response.stop_reason === "refusal") {
+          log.warn`LLM refused to generate ${{ stop_details: response.stop_details }}`;
+        }
+
+        log.info`usage: ${{
+          ...response.usage,
+          cost: estimateCost(config.ANTHROPIC_MODEL, response.usage),
+        }}`;
+
+        if (contextManagement) {
+          log.info`context management: ${{ applied_edits: contextManagement.applied_edits }}`;
+        }
+
+        return toReply(response);
+      },
+    );
   };
 
 type Generate = ReturnType<typeof generate>;
