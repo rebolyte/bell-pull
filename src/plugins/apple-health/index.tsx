@@ -1,7 +1,7 @@
 import * as z from "zod";
-import { errAsync, okAsync } from "neverthrow";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { err, errAsync, ok, okAsync, Result, ResultAsync } from "neverthrow";
 import type { Deps, Plugin } from "../../types/index.ts";
-import { appError } from "../../errors.ts";
 import { secret } from "../../services/config-schema.ts";
 import type { MetricEntry } from "../../domains/metrics/schema.ts";
 
@@ -43,14 +43,44 @@ type SleepSummary = {
   awakeMin: number;
 };
 
-const parseSleepStages = (raw: string): SleepStage[] =>
-  raw
-    .split("\n")
-    .filter((l) => l.trim())
-    .flatMap((line) => {
-      const r = sleepStageSchema.safeParse(JSON.parse(line));
-      return r.success ? [r.data] : [];
-    });
+type IngestError = { status: 400 | 401 | 500; message: string };
+
+const ingestError = (status: IngestError["status"], message: string): IngestError => ({
+  status,
+  message,
+});
+
+const parseJson = Result.fromThrowable(
+  (raw: string): unknown => JSON.parse(raw),
+  () => ingestError(400, "Invalid JSON"),
+);
+
+const parseSleepStages = (raw: string): Result<SleepStage[], IngestError> =>
+  Result.combine(
+    raw
+      .split("\n")
+      .filter((l) => l.trim())
+      .map((line) =>
+        parseJson(line)
+          .mapErr(() => ingestError(400, "Invalid sleep data"))
+          .map((json) => sleepStageSchema.safeParse(json)),
+      ),
+  ).map((parsed) => parsed.flatMap((r) => (r.success ? [r.data] : [])));
+
+const digest = (value: string) => createHash("sha256").update(value).digest();
+
+const isAuthorized = (given: string | undefined, expected: string): boolean =>
+  given !== undefined && timingSafeEqual(digest(given), digest(expected));
+
+const parsePayload = (json: unknown): Result<HealthPayload, IngestError> => {
+  const parsed = healthPayloadSchema.safeParse(json);
+  return parsed.success ? ok(parsed.data) : err(ingestError(400, "Invalid payload"));
+};
+
+const summarizePayload = (payload: HealthPayload) =>
+  (payload.data.sleep ? parseSleepStages(payload.data.sleep).map(summarizeSleep) : ok(null)).map(
+    (sleep) => ({ sleep, summary: formatHealthSummary(payload.data, sleep) }),
+  );
 
 const summarizeSleep = (stages: SleepStage[]): SleepSummary => {
   const byStage = (s: string) =>
@@ -120,66 +150,52 @@ export const appleHealthPlugin: Plugin<AppleHealthConfig, PluginDeps> = {
   init: (apps, container) => {
     const { log, memory, metrics, plugins } = container;
 
-    apps.public.post(`/api/plugins/${NAME}/ingest`, async (c) => {
+    apps.public.post(`/api/plugins/${NAME}/ingest`, (c) => {
       const apiKey = c.req.header("x-api-key");
-      const body = await c.req.json();
-
-      log.info`[${NAME}] Ingesting health data: ${JSON.stringify(body)}`;
 
       return plugins
         .requireConfig(NAME, configSchema)
+        .mapErr((error) => {
+          log.error`[${NAME}] ${error.message}`;
+          return ingestError(500, "Plugin not configured");
+        })
         .andThen((pluginConfig) => {
-          if (!pluginConfig) {
-            log.error`[${NAME}] Plugin not configured`;
-            return errAsync(appError("plugin", "Plugin not configured", 500));
-          }
-          if (!apiKey || apiKey !== pluginConfig.config.apiKey) {
+          if (!isAuthorized(apiKey, pluginConfig.config.apiKey)) {
             log.error`[${NAME}] Unauthorized`;
-            return errAsync(appError("validation", "Unauthorized"));
+            return errAsync(ingestError(401, "Unauthorized"));
           }
           return okAsync(pluginConfig);
         })
-        .andThen((pluginConfig) => {
-          const parseResult = healthPayloadSchema.safeParse(body);
-          if (!parseResult.success) {
-            log.error`[${NAME}] Invalid payload: ${JSON.stringify(parseResult.error)}`;
-            return errAsync(appError("validation", "Invalid payload", 400));
-          }
-          log.info`[${NAME}] Valid payload: ${JSON.stringify(parseResult.data)}`;
-          return okAsync({ pluginConfig, payload: parseResult.data });
-        })
-        .andThen(({ pluginConfig, payload }) => {
-          const date = payload.date;
-          const sleep = payload.data.sleep
-            ? summarizeSleep(parseSleepStages(payload.data.sleep))
-            : null;
-          const summary = formatHealthSummary(payload.data, sleep);
-
-          const metricEntries = toMetricEntries(payload.data, sleep, date, pluginConfig.id);
-
-          return memory
+        .andThen((pluginConfig) =>
+          ResultAsync.fromPromise(c.req.text(), () => ingestError(400, "Unreadable body"))
+            .andThen(parseJson)
+            .andThen(parsePayload)
+            .andThen((payload) => summarizePayload(payload).map((s) => ({ ...s, payload })))
+            .map((parsed) => ({ pluginConfig, ...parsed })),
+        )
+        .andThen(({ pluginConfig, payload, sleep, summary }) =>
+          memory
             .createMemories(
-              [
-                {
-                  date,
-                  text: summary,
-                  original: JSON.stringify(payload.data),
-                },
-              ],
+              [{ date: payload.date, text: summary, original: JSON.stringify(payload.data) }],
               pluginConfig,
             )
-            .andThen(() => metrics.record(metricEntries))
-            .map(() => ({ date, summary }));
-        })
+            .andThen(() =>
+              metrics.record(toMetricEntries(payload.data, sleep, payload.date, pluginConfig.id)),
+            )
+            .map(() => ({ date: payload.date, summary }))
+            .mapErr((error) => {
+              log.error`[${NAME}] ${error.message}`;
+              return ingestError(500, "Failed to store health data");
+            }),
+        )
         .match(
           ({ date, summary }) => {
             log.info`[${NAME}] Stored health data for ${date}`;
             return c.json({ success: true, date, summary });
           },
-          (error) => {
-            log.error`[${NAME}] ${error.message}`;
-            const status = error.message === "Unauthorized" ? 401 : 500;
-            return c.json({ error: error.message }, status as 401 | 500);
+          ({ status, message }) => {
+            log.warn`[${NAME}] Rejected ingest: ${message}`;
+            return c.json({ error: message }, status);
           },
         );
     });
