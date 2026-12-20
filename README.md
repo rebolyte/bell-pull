@@ -158,7 +158,7 @@ One-time setup:
 6. Add repo secrets (Settings -> Secrets and variables -> Actions):
    - `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`: from step 3
    - `VPS_SSH_KEY`: contents of `bellpull-deploy` (private key)
-   - `VPS_KNOWN_HOSTS`: output of step 5
+   - `VPS_TS_KNOWN_HOSTS`: output of step 5
    - `VPS_TS_IP`: the VPS Tailscale IP (100.x) or MagicDNS name
    - `VPS_USER`, `VPS_COMPOSE_DIR`, and optionally `VPS_SSH_PORT` (defaults to 22)
 7. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
