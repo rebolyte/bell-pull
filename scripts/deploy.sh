@@ -87,19 +87,10 @@ gh release create "$TAG" --title "Release $TAG" --generate-notes
 ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_TS_IP} "COMPOSE_DIR=${VPS_COMPOSE_DIR} bash -s" < "$SCRIPT_DIR/restart-container.sh"
 
 echo "Running post-deploy check..."
-CHECK_OK=0
 for attempt in 1 2 3 4 5; do
     sleep 3
-    if ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_IP} "docker exec bellpull bun scripts/check.ts"; then
-        CHECK_OK=1
-        break
-    fi
-    echo "Check attempt $attempt/5 failed"
+    ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_IP} "docker exec bellpull bun scripts/check.ts" && break
+    [[ $attempt -eq 5 ]] && { echo "Error: post-deploy check failed; $TAG is deployed (no rollback)"; exit 1; }
 done
-
-if [[ "$CHECK_OK" -ne 1 ]]; then
-    echo "Error: post-deploy check failed after 5 attempts. $TAG is deployed (no rollback); investigate on the VPS."
-    exit 1
-fi
 
 echo "Deployed $TAG!"

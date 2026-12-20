@@ -142,22 +142,11 @@ networks:
 
 ### Telegram setup
 
-Once your domain is set up, point the Telegram webhook at it. Requires `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (generate with `openssl rand -hex 32`; allowed chars `A-Za-z0-9_-`) and `PUBLIC_URL` in the environment. Requests without the matching `X-Telegram-Bot-Api-Secret-Token` header are rejected.
+Once your domain is set up, set the webhook with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (`openssl rand -hex 32`) and `PUBLIC_URL` in the environment. Requests without the matching secret header are rejected.
 
 ```bash
-# local (reads .env)
-mise run set_webhook
-
-# VPS (reads container env)
-docker exec bellpull bun scripts/set-webhook.ts
-```
-
-Add `--dry-run` to print the target URL without calling Telegram. Token and secret are never printed. Output includes `getWebhookInfo` (pending updates, last error).
-
-Manual fallback:
-
-```bash
-curl -X POST "https://api.telegram.org/bot<token>/setWebhook" -H 'content-type: application/json' -d '{"url":"https://example.com/webhook/telegram","secret_token":"<secret>"}'
+mise run set_webhook                              # local, reads .env; add --dry-run to preview
+docker exec bellpull bun scripts/set-webhook.ts   # VPS
 ```
 
 See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) and [here](https://core.telegram.org/bots/api#setwebhook).
@@ -168,16 +157,7 @@ See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) a
 mise run deploy
 ```
 
-Deploy runs the post-deploy check automatically (up to 5 attempts, 3s apart) and exits non-zero if it fails; no rollback.
-
-### Post-deploy check
-
-Verifies `/health`, Telegram webhook registration and errors, webhook and plugin auth, and that admin routes/ports are not publicly reachable. Needs `PUBLIC_URL` and `TELEGRAM_BOT_TOKEN`; optional `TELEGRAM_WEBHOOK_SECRET`, `CHECK_ADMIN_PORTS` (default `8001,8084`).
-
-```bash
-mise run check                          # local
-docker exec bellpull bun scripts/check.ts   # VPS
-```
+Deploy then runs `scripts/check.ts` in the container: health, webhook registration, webhook/ingest auth, and admin not publicly reachable. Run it yourself with `mise run check` or `docker exec bellpull bun scripts/check.ts`.
 
 ### Deploy from GitHub Actions
 
