@@ -1,4 +1,3 @@
-import * as R from "remeda";
 import * as z from "zod";
 import type { ResultAsync } from "neverthrow";
 import type { AppError } from "../errors.ts";
@@ -13,15 +12,15 @@ const settingsSchema = z.object({
   TIMEZONE: z.string().min(1),
 });
 
-export type Settings = z.infer<typeof settingsSchema>;
+type Settings = z.infer<typeof settingsSchema>;
 
-export const parseSettings = parseToResult(settingsSchema);
+const parseSettings = parseToResult(settingsSchema);
 
 type SettingsDeps = Deps<"config" | "plugins">;
 
 // the one place config is mutated: every service shares this object and reads it on each call
 const applySettings = ({ config }: SettingsDeps, settings: Settings) => {
-  Object.assign(config, R.pick(settings, ["ANTHROPIC_MODEL", "TIMEZONE"]));
+  Object.assign(config, settings);
 };
 
 export const loadSettings = (deps: SettingsDeps & Deps<"log">): Promise<void> =>
@@ -34,5 +33,7 @@ export const loadSettings = (deps: SettingsDeps & Deps<"log">): Promise<void> =>
     },
   );
 
-export const saveSettings = (deps: SettingsDeps, settings: Settings): ResultAsync<void, AppError> =>
-  deps.plugins.setConfig(SETTINGS_NAME, settings).map(() => applySettings(deps, settings));
+export const saveSettings = (deps: SettingsDeps, form: unknown): ResultAsync<void, AppError> =>
+  parseSettings(form).asyncAndThen((settings) =>
+    deps.plugins.setConfig(SETTINGS_NAME, settings).map(() => applySettings(deps, settings)),
+  );

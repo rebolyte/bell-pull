@@ -1,6 +1,6 @@
 import * as R from "remeda";
 import pkg from "../../../../package.json";
-import { CronLogState, type CronLogRow, runDetail } from "../../../domains/cron-log/schema.ts";
+import { type CronLogRow, runDetail, runStatus } from "../../../domains/cron-log/schema.ts";
 import type { AppConfig } from "../../../services/config.ts";
 import type { DatabaseStats } from "../../../services/database.ts";
 import { MODELS } from "../../../services/llm.ts";
@@ -111,7 +111,7 @@ const JobRow = ({ job, timezone }: { job: JobHealth; timezone: string }) => (
     <td>{job.schedule}</td>
     <td>{job.enabled ? "yes" : "no"}</td>
     <td>{job.lastRun ? formatTimestamp(job.lastRun.createdAt, timezone) : "never"}</td>
-    <td>{job.lastRun && (job.lastRun.state === CronLogState.ERROR ? "failed" : "ok")}</td>
+    <td>{job.lastRun && runStatus(job.lastRun)}</td>
     <td class="data-text">{job.lastRun && <ClippedText text={runDetail(job.lastRun)} />}</td>
   </tr>
 );

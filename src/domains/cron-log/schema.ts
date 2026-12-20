@@ -16,6 +16,9 @@ export const CronLogRowSchema = z.object({
 export type CronLogRow = z.output<typeof CronLogRowSchema>;
 export const parseCronLogRow = parseToResult(CronLogRowSchema);
 
+export const runStatus = ({ state }: CronLogRow) =>
+  state === CronLogState.ERROR ? "failed" : "ok";
+
 // error causes can contain API keys, so only the message is shown
 export const runDetail = ({ state, result, error }: CronLogRow): string =>
   state === CronLogState.ERROR

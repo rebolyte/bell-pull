@@ -9,11 +9,10 @@ import { CronLogsList } from "../components/settings/cron-logs.tsx";
 import { GeneralSettings, type JobHealth } from "../components/settings/general.tsx";
 import { MemoriesList } from "../components/settings/memories.tsx";
 import { MessagesList } from "../components/settings/messages.tsx";
-import { registerPluginCrons } from "../../cron-runner.ts";
+import { registerPluginCrons, resolveCronJobs } from "../../cron-runner.ts";
 import { extractFieldsFromSchema } from "../../services/config-schema.ts";
 import { getDatabaseStats } from "../../services/database.ts";
-import { parseSettings, saveSettings } from "../../services/settings.ts";
-import { describeCronJobs } from "../../utils/cron-jobs.ts";
+import { saveSettings } from "../../services/settings.ts";
 import { type Page, pageWindow, parsePage, toPage } from "../../utils/page.ts";
 
 type DashboardEnv = HonoEnv & { Variables: { plugins: Plugin[] } };
@@ -78,7 +77,7 @@ const getJobHealth = (
   ResultAsync.combine([plugins.listConfigs(), cronLog.latestRuns()]).map(([configs, runs]) =>
     catalog.flatMap((plugin) => {
       const stored = configs.find((c) => c.pluginName === plugin.name);
-      return describeCronJobs(plugin, stored ? JSON.parse(stored.config) : {}).map((job) => ({
+      return resolveCronJobs(plugin, stored ? JSON.parse(stored.config) : {}).map((job) => ({
         ...job,
         lastRun: runs.find((run) => run.jobName === job.name),
       }));
@@ -117,9 +116,7 @@ export const makeDashboardRoutes = (plugins: Plugin[], { enableCrons = true } = 
 
   dashboard.post("/general", async (c) => {
     const container = c.get("container");
-    const saved = await parseSettings(await c.req.parseBody()).asyncAndThen((settings) =>
-      saveSettings(container, settings),
-    );
+    const saved = await saveSettings(container, await c.req.parseBody());
     if (saved.isErr()) {
       const message = encodeURIComponent(saved.error.message);
       return c.redirect(`/dashboard/general?flash=error&message=${message}`);

@@ -1,4 +1,4 @@
-import { CronLogState, type CronLogRow, runDetail } from "../../../domains/cron-log/schema.ts";
+import { type CronLogRow, runDetail, runStatus } from "../../../domains/cron-log/schema.ts";
 import { formatTimestamp } from "../../../utils/date.ts";
 import type { Page } from "../../../utils/page.ts";
 import { ClippedText, TextDetail } from "../clipped-text.tsx";
@@ -26,7 +26,7 @@ export const CronLogsList = ({ runs, timezone }: CronLogsListProps) => (
           <tr>
             <td>{formatTimestamp(run.createdAt, timezone)}</td>
             <td>{run.jobName}</td>
-            <td>{run.state === CronLogState.ERROR ? "failed" : "ok"}</td>
+            <td>{runStatus(run)}</td>
             <td>{run.durationMs}ms</td>
             <td class="data-text">
               <ClippedText text={runDetail(run)} />

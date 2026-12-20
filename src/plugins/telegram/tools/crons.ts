@@ -1,6 +1,11 @@
 import * as R from "remeda";
 import * as z from "zod";
-import { CronLogState, type CronLogRow, runDetail } from "../../../domains/cron-log/schema.ts";
+import {
+  CronLogState,
+  type CronLogRow,
+  runDetail,
+  runStatus,
+} from "../../../domains/cron-log/schema.ts";
 import { formatTimestamp } from "../../../utils/date.ts";
 import { clip } from "../../../utils/string.ts";
 import { databaseFailure, defineTool } from "./define.ts";
@@ -42,7 +47,7 @@ function describeRun(run: CronLogRow, timezone: string) {
   return [
     formatTimestamp(run.createdAt, timezone),
     run.jobName,
-    run.state === CronLogState.ERROR ? "failed" : "ok",
+    runStatus(run),
     `${run.durationMs}ms`,
     clip(runDetail(run), MAX_DETAIL_LENGTH),
   ].join(" | ");

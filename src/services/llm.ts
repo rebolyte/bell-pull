@@ -23,10 +23,15 @@ export const MODELS = [
   "claude-fable-5-2",
 ];
 
-type RateCard = { maxPromptTokens: number; input: number; output: number; cacheRead?: number };
+type RateCard = {
+  maxPromptTokens: number;
+  input: number;
+  output: number;
+  cacheReadMultiplier?: number;
+};
 
-const flat = (input: number, output: number, cacheRead?: number): RateCard[] => [
-  { maxPromptTokens: Infinity, input, output, cacheRead },
+const flat = (input: number, output: number, cacheReadMultiplier?: number): RateCard[] => [
+  { maxPromptTokens: Infinity, input, output, cacheReadMultiplier },
 ];
 
 // https://platform.claude.com/docs/en/about-claude/pricing
@@ -74,7 +79,7 @@ export const estimateCost = (
   const inputTokens =
     usage.input_tokens +
     (usage.cache_creation_input_tokens ?? 0) * CACHE_WRITE_MULTIPLIER +
-    (usage.cache_read_input_tokens ?? 0) * (rates.cacheRead ?? CACHE_READ_MULTIPLIER);
+    (usage.cache_read_input_tokens ?? 0) * (rates.cacheReadMultiplier ?? CACHE_READ_MULTIPLIER);
   const cost =
     (inputTokens / 1_000_000) * rates.input + (usage.output_tokens / 1_000_000) * rates.output;
   return `$${cost.toFixed(4)}`;

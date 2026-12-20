@@ -68,6 +68,16 @@ export const scheduleCron = (job: CronJob, container: Container) => {
   return task;
 };
 
+export const resolveCronJobs = (
+  // oxlint-disable-next-line typescript/no-explicit-any
+  { cronJobs = [] }: Plugin<any>,
+  config: Record<string, unknown>,
+) =>
+  (typeof cronJobs === "function" ? cronJobs(config) : cronJobs).map((job) => ({
+    ...job,
+    enabled: config[`${job.name}-enabled`] !== false,
+  }));
+
 export const registerPluginCrons = async (
   // oxlint-disable-next-line typescript/no-explicit-any
   plugin: Plugin<any>,
@@ -82,8 +92,6 @@ export const registerPluginCrons = async (
     return;
   }
   const config = result.value?.config ?? {};
-  const jobs =
-    typeof plugin.cronJobs === "function" ? plugin.cronJobs(config) : (plugin.cronJobs ?? []);
 
   const destroyTask = (name: string) => {
     cron.getTasks().forEach((task) => {
@@ -94,9 +102,8 @@ export const registerPluginCrons = async (
     });
   };
 
-  jobs.forEach((job) => {
-    const enabledKey = `${job.name}-enabled`;
-    if (config[enabledKey] === false) {
+  resolveCronJobs(plugin, config).forEach((job) => {
+    if (!job.enabled) {
       destroyTask(job.name);
       return;
     }
