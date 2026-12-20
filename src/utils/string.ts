@@ -6,6 +6,9 @@ export const interpolate = (template: string, vars: Record<string, string>): str
     template,
   );
 
+export const clip = (text: string, maxLength: number): string =>
+  text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
+
 /**
  * Chunk the string by lines into segments < max length, splitting long
  * lines if needed

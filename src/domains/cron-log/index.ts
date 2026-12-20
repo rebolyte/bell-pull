@@ -27,19 +27,15 @@ type CronLogQuery = { jobName?: string; state?: number; limit?: number };
 
 const query =
   ({ db }: CronLogDeps) =>
-  ({ jobName, state, limit = 50 }: CronLogQuery = {}): ResultAsync<CronLogRow[], AppError> =>
-    ResultAsync.fromPromise(
-      db
-        .selectFrom("cronLog")
-        .selectAll()
-        .$if(jobName !== undefined, (q) => q.where("jobName", "=", jobName!))
-        .$if(state !== undefined, (q) => q.where("state", "=", state!))
-        .orderBy("createdAt", "desc")
-        .orderBy("id", "desc")
-        .limit(limit)
-        .execute(),
+  ({ jobName, state, limit = 50 }: CronLogQuery = {}): ResultAsync<CronLogRow[], AppError> => {
+    const all = db.selectFrom("cronLog").selectAll();
+    const forJob = jobName === undefined ? all : all.where("jobName", "=", jobName);
+    const matching = state === undefined ? forJob : forJob.where("state", "=", state);
+    return ResultAsync.fromPromise(
+      matching.orderBy("createdAt", "desc").orderBy("id", "desc").limit(limit).execute(),
       dbError("Failed to query cron log"),
     ).andThen((rows) => Result.combine(rows.map(parseCronLogRow)));
+  };
 
 export const makeCronLogDomain = (deps: CronLogDeps) => bindDeps(deps, { write, query });
 

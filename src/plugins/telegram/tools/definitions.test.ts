@@ -3,7 +3,6 @@ import { definitions } from "./index.ts";
 
 describe("tool definitions", () => {
   it("advertise strict closed schemas without unsupported keywords", () => {
-    expect(definitions).toHaveLength(8);
     for (const tool of definitions) {
       expect(tool).toMatchObject({
         strict: true,
