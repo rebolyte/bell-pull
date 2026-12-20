@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { honoLogger } from "@logtape/hono";
 import { basicAuth } from "hono/basic-auth";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { csrf } from "hono/csrf";
 import { serveStatic } from "hono/bun";
@@ -17,7 +18,14 @@ export interface ServerOptions {
   enableCrons?: boolean;
 }
 
-const makeBaseApp = (container: Container, guards: MiddlewareHandler[]): Hono<HonoEnv> => {
+const MAX_PUBLIC_BODY_BYTES = 1024 * 1024;
+
+type BaseAppOptions = { guards: MiddlewareHandler[]; exposeErrors: boolean };
+
+const makeBaseApp = (
+  container: Container,
+  { guards, exposeErrors }: BaseAppOptions,
+): Hono<HonoEnv> => {
   const app = new Hono<HonoEnv>();
 
   app.use(honoLogger({ category: ["app", "hono"] }));
@@ -32,7 +40,7 @@ const makeBaseApp = (container: Container, guards: MiddlewareHandler[]): Hono<Ho
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();
     container.log.error`Error: ${err.message}`;
-    return c.json({ error: err.message }, 500);
+    return c.json({ error: exposeErrors ? err.message : "internal error" }, 500);
   });
 
   return app;
@@ -55,11 +63,14 @@ export const makeServers = async (
   await loadSettings(container);
 
   const adminAuth = parseBasicAuth(container.config.ADMIN_BASIC_AUTH);
-  const publicApp = makeBaseApp(container, [cors()]);
-  const adminApp = makeBaseApp(container, [
-    csrf(),
-    ...(adminAuth ? [skipHealth(basicAuth(adminAuth))] : []),
-  ]);
+  const publicApp = makeBaseApp(container, {
+    guards: [cors(), bodyLimit({ maxSize: MAX_PUBLIC_BODY_BYTES })],
+    exposeErrors: false,
+  });
+  const adminApp = makeBaseApp(container, {
+    guards: [csrf(), ...(adminAuth ? [skipHealth(basicAuth(adminAuth))] : [])],
+    exposeErrors: true,
+  });
 
   const staticRoot = new URL("./static", import.meta.url).pathname;
   adminApp.use(

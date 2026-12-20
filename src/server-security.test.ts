@@ -36,3 +36,37 @@ describe("admin app", () => {
     expect(await status("/dashboard", "me:s3cret")).toBe(302);
   });
 });
+
+describe("error responses", () => {
+  const boom = async (which: "admin" | "public") => {
+    await using app = await startApp();
+    app[which].get("/boom", () => {
+      throw new Error("db password leaked");
+    });
+    const res = await app[which].request("/boom");
+    return { status: res.status, body: await res.json() };
+  };
+
+  it("public hides error details", async () => {
+    expect(await boom("public")).toEqual({ status: 500, body: { error: "internal error" } });
+  });
+
+  it("admin keeps error message", async () => {
+    expect(await boom("admin")).toEqual({
+      status: 500,
+      body: { error: "db password leaked" },
+    });
+  });
+});
+
+describe("public body limit", () => {
+  it("rejects bodies over 1MB", async () => {
+    await using app = await startApp();
+    const res = await app.public.request("/api/plugins/apple-health/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "x".repeat(1024 * 1024 + 1),
+    });
+    expect(res.status).toBe(413);
+  });
+});
