@@ -168,6 +168,17 @@ See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) a
 mise run deploy
 ```
 
+Deploy runs the post-deploy check automatically (up to 5 attempts, 3s apart) and exits non-zero if it fails; no rollback.
+
+### Post-deploy check
+
+Verifies `/health`, Telegram webhook registration and errors, webhook and plugin auth, and that admin routes/ports are not publicly reachable. Needs `PUBLIC_URL` and `TELEGRAM_BOT_TOKEN`; optional `TELEGRAM_WEBHOOK_SECRET`, `CHECK_ADMIN_PORTS` (default `8001,8084`).
+
+```bash
+mise run check                          # local
+docker exec bellpull bun scripts/check.ts   # VPS
+```
+
 ### Deploy from GitHub Actions
 
 Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH.

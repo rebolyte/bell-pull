@@ -61,13 +61,13 @@ export const formatDryRun = (env: WebhookEnv): string[] => [
   "secret_token: set",
 ];
 
-const TelegramResponseSchema = z.object({
+export const TelegramResponseSchema = z.object({
   ok: z.boolean(),
   description: z.string().optional(),
   result: z.unknown().optional(),
 });
 
-const WebhookInfoSchema = z.object({
+export const WebhookInfoSchema = z.object({
   url: z.string().optional(),
   pending_update_count: z.number().optional(),
   last_error_date: z.number().optional(),
