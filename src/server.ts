@@ -49,38 +49,11 @@ export const makeServers = async (
     }),
   );
 
-  adminApp.get("/", (c) => {
-    return c.json({
-      message: "Bun + Hono + CapnWeb API",
-      version: "1.0.0",
-      description: "Single RPC endpoint for all method calls",
-      endpoints: {
-        dashboard: "/api/dashboard - Interactive dashboard with AlpineJS",
-        health: "/health - Health check",
-        rpc: "POST /api/rpc - Single RPC endpoint (send {method, params})",
-      },
-      availableMethods: {
-        counter: ["getCounter", "incrementCounter", "decrementCounter", "resetCounter"],
-        plugins: [
-          "getPlugins",
-          "getPluginConfig",
-          "setPluginConfig",
-          "setPluginEnabled",
-          "getOAuthStatus",
-        ],
-      },
-      exampleCall: {
-        url: "/api/rpc",
-        method: "POST",
-        body: { method: "getCounter", params: [] },
-        response: { result: 0 },
-      },
-    });
-  });
+  adminApp.get("/", (c) => c.redirect("/dashboard"));
 
   const enableCrons = opts.enableCrons !== false;
 
-  adminApp.route("/api", makeApiRoutes(plugins, { enableCrons }));
+  adminApp.route("/api", makeApiRoutes());
   adminApp.route("/dashboard", makeDashboardRoutes(plugins));
   adminApp.route("/dashboard/plugins", makePluginRoutes(plugins, { enableCrons }));
 

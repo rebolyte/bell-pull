@@ -23,7 +23,6 @@ const getPluginsList = async (container: Container, plugins: Plugin[]): Promise<
       hasOAuth: !!plugin.oauth,
       configured: !!stored,
       fields,
-      jsonSchema: null,
     };
   });
 };
