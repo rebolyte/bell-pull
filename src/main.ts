@@ -23,12 +23,14 @@ export const run = async (opts: RunOptions = {}): Promise<RunResult> => {
   const { log, config } = container;
 
   const publicServer = Bun.serve({
+    hostname: config.HOST,
     port: opts.publicPort ?? config.PUBLIC_PORT,
     fetch: apps.public.fetch,
   });
   log.info(`public server listening on ${publicServer.url}`);
 
   const adminServer = Bun.serve({
+    hostname: config.ADMIN_HOST ?? config.HOST,
     port: opts.adminPort ?? config.ADMIN_PORT,
     fetch: apps.admin.fetch,
   });
