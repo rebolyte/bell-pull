@@ -6,10 +6,13 @@ import type { PluginInfo } from "../../types/shared.ts";
 import { DashboardShell, Layout } from "../components/layout.tsx";
 import { FlashMessage } from "../components/flash.tsx";
 import { CronLogsList } from "../components/settings/cron-logs.tsx";
-import { GeneralSettings } from "../components/settings/general.tsx";
+import { GeneralSettings, type JobHealth } from "../components/settings/general.tsx";
 import { MemoriesList } from "../components/settings/memories.tsx";
 import { MessagesList } from "../components/settings/messages.tsx";
+import { registerPluginCrons, resolveCronJobs } from "../../cron-runner.ts";
 import { extractFieldsFromSchema } from "../../services/config-schema.ts";
+import { getDatabaseStats } from "../../services/database.ts";
+import { saveSettings } from "../../services/settings.ts";
 import { type Page, pageWindow, parsePage, toPage } from "../../utils/page.ts";
 
 type DashboardEnv = HonoEnv & { Variables: { plugins: Plugin[] } };
@@ -67,7 +70,21 @@ const renderList = async <T,>(
   );
 };
 
-export const makeDashboardRoutes = (plugins: Plugin[]) => {
+const getJobHealth = (
+  { plugins, cronLog }: Container,
+  catalog: Plugin[],
+): ResultAsync<JobHealth[], AppError> =>
+  ResultAsync.combine([plugins.listConfigs(), cronLog.latestRuns()]).map(([configs, runs]) =>
+    catalog.flatMap((plugin) => {
+      const stored = configs.find((c) => c.pluginName === plugin.name);
+      return resolveCronJobs(plugin, stored ? JSON.parse(stored.config) : {}).map((job) => ({
+        ...job,
+        lastRun: runs.find((run) => run.jobName === job.name),
+      }));
+    }),
+  );
+
+export const makeDashboardRoutes = (plugins: Plugin[], { enableCrons = true } = {}) => {
   const dashboard = new Hono<DashboardEnv>();
 
   dashboard.use("*", async (c, next) => {
@@ -77,9 +94,39 @@ export const makeDashboardRoutes = (plugins: Plugin[]) => {
 
   dashboard.get("/", (c) => c.redirect("/dashboard/general"));
 
-  dashboard.get("/general", (c) =>
-    renderPage(c, "General", <GeneralSettings flash={c.req.query("flash")} />),
-  );
+  dashboard.get("/general", async (c) => {
+    const container = c.get("container");
+    const content = await ResultAsync.combine([
+      getJobHealth(container, c.get("plugins")),
+      getDatabaseStats(container.db),
+    ]).match(
+      ([jobs, stats]) => (
+        <GeneralSettings
+          config={container.config}
+          jobs={jobs}
+          stats={stats}
+          flash={c.req.query("flash")}
+          flashMessage={c.req.query("message")}
+        />
+      ),
+      (error) => <FlashMessage flash="error" message={error.message} />,
+    );
+    return renderPage(c, "General", content);
+  });
+
+  dashboard.post("/general", async (c) => {
+    const container = c.get("container");
+    const saved = await saveSettings(container, await c.req.parseBody());
+    if (saved.isErr()) {
+      const message = encodeURIComponent(saved.error.message);
+      return c.redirect(`/dashboard/general?flash=error&message=${message}`);
+    }
+
+    if (enableCrons) {
+      for (const plugin of c.get("plugins")) await registerPluginCrons(plugin, container);
+    }
+    return c.redirect("/dashboard/general?flash=saved");
+  });
 
   dashboard.get("/memories", (c) => {
     const { memory } = c.get("container");

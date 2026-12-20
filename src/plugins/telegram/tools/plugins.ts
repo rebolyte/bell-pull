@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { resolveCronJobs } from "../../../cron-runner.ts";
 import {
   extractFieldsFromSchema,
   type FieldInfo,
@@ -65,12 +66,11 @@ function describePlugin(plugin: InstalledPlugin, stored: Stored | undefined, det
   ].join("\n");
 }
 
-function describeJobs({ cronJobs = [] }: InstalledPlugin, settings: Settings) {
-  const jobs = typeof cronJobs === "function" ? cronJobs(settings) : cronJobs;
-  return jobs.map(({ name, schedule }) => {
-    const enabled = settings[`${name}-enabled`] !== false;
-    return `  cron job ${name}: schedule "${schedule}", job enabled: ${yesNo(enabled)}`;
-  });
+function describeJobs(plugin: InstalledPlugin, settings: Settings) {
+  return resolveCronJobs(plugin, settings).map(
+    ({ name, schedule, enabled }) =>
+      `  cron job ${name}: schedule "${schedule}", job enabled: ${yesNo(enabled)}`,
+  );
 }
 
 function describeSettings(

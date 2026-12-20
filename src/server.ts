@@ -8,6 +8,7 @@ import { makeDashboardRoutes } from "./routes/dashboard/index.tsx";
 import { makePluginRoutes } from "./routes/dashboard/plugins.tsx";
 import { plugins } from "./plugins/registry.ts";
 import { registerPluginCrons } from "./cron-runner.ts";
+import { loadSettings } from "./services/settings.ts";
 
 export interface ServerOptions {
   enableCrons?: boolean;
@@ -37,6 +38,8 @@ export const makeServers = async (
   container: Container,
   opts: ServerOptions = { enableCrons: true },
 ): Promise<ServerApps> => {
+  await loadSettings(container);
+
   const publicApp = makeBaseApp(container);
   const adminApp = makeBaseApp(container);
 
@@ -54,7 +57,7 @@ export const makeServers = async (
   const enableCrons = opts.enableCrons !== false;
 
   adminApp.route("/api", makeApiRoutes());
-  adminApp.route("/dashboard", makeDashboardRoutes(plugins));
+  adminApp.route("/dashboard", makeDashboardRoutes(plugins, { enableCrons }));
   adminApp.route("/dashboard/plugins", makePluginRoutes(plugins, { enableCrons }));
 
   const apps: ServerApps = { public: publicApp, admin: adminApp };

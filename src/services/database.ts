@@ -2,10 +2,13 @@ import {
   CamelCasePlugin,
   Generated,
   Kysely,
+  sql,
   SqliteAdapter,
   SqliteIntrospector,
   SqliteQueryCompiler,
 } from "kysely";
+import { ResultAsync } from "neverthrow";
+import { type AppError, dbError } from "../errors.ts";
 import { NodeSqliteDriver } from "./sqlite.ts";
 
 export interface MemoriesTable {
@@ -94,3 +97,26 @@ export const createDatabase = (path: string): Database =>
     },
     plugins: [new CamelCasePlugin()],
   });
+
+export type DatabaseStats = {
+  bytes: number;
+  memories: number;
+  messages: number;
+  metrics: number;
+  cronRuns: number;
+};
+
+export const getDatabaseStats = (db: Database): ResultAsync<DatabaseStats, AppError> =>
+  ResultAsync.fromPromise(
+    sql<DatabaseStats>`
+      select
+        (select page_count * page_size from pragma_page_count(), pragma_page_size()) as bytes,
+        (select count(*) from memories) as memories,
+        (select count(*) from messages) as messages,
+        (select count(*) from metrics) as metrics,
+        (select count(*) from cron_log) as cron_runs
+    `
+      .execute(db)
+      .then(({ rows }) => rows[0]),
+    dbError("Failed to read database stats"),
+  );

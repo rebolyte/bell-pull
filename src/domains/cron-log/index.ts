@@ -57,6 +57,24 @@ const countRuns =
       dbError("Failed to count cron runs"),
     ).map(({ total }) => total);
 
-export const makeCronLogDomain = (deps: CronLogDeps) => bindDeps(deps, { write, query, countRuns });
+const latestRuns =
+  ({ db }: CronLogDeps) =>
+  (): ResultAsync<CronLogRow[], AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("cronLog")
+        .selectAll()
+        .where("id", "in", (qb) =>
+          qb
+            .selectFrom("cronLog")
+            .select((eb) => eb.fn.max("id").as("id"))
+            .groupBy("jobName"),
+        )
+        .execute(),
+      dbError("Failed to fetch latest cron runs"),
+    ).andThen((rows) => Result.combine(rows.map(parseCronLogRow)));
+
+export const makeCronLogDomain = (deps: CronLogDeps) =>
+  bindDeps(deps, { write, query, countRuns, latestRuns });
 
 export type CronLogDomain = ReturnType<typeof makeCronLogDomain>;

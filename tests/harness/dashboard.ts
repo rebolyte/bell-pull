@@ -24,6 +24,16 @@ export const makeDashboard = (admin: Hono<HonoEnv>) => {
 
   const view = async (path: string) => (await admin.request(`/dashboard/${path}`)).text();
 
+  const submit = async (formPage: string, action: string, changes: FormChanges) => {
+    const html = await (await admin.request(formPage)).text();
+    const controls = applyChanges(await parseForm(html), changes);
+    const res = await admin.request(action, {
+      method: "POST",
+      body: new URLSearchParams(submission(controls)),
+    });
+    return new URL(res.headers.get("location") ?? "/", "http://x").searchParams.get("flash");
+  };
+
   return {
     view,
 
@@ -32,15 +42,11 @@ export const makeDashboard = (admin: Hono<HonoEnv>) => {
 
     deleteMemory: (id: number) => admin.request(`/dashboard/memories/${id}`, { method: "DELETE" }),
 
-    save: async (plugin: string, changes: FormChanges) => {
-      const html = await (await admin.request(page(plugin))).text();
-      const controls = applyChanges(await parseForm(html), changes);
-      const res = await admin.request(`${page(plugin)}/config`, {
-        method: "POST",
-        body: new URLSearchParams(submission(controls)),
-      });
-      return new URL(res.headers.get("location") ?? "/", "http://x").searchParams.get("flash");
-    },
+    save: (plugin: string, changes: FormChanges) =>
+      submit(page(plugin), `${page(plugin)}/config`, changes),
+
+    saveGeneral: (changes: FormChanges) =>
+      submit("/dashboard/general", "/dashboard/general", changes),
 
     runJob: async (plugin: string, job: string) => {
       const res = await admin.request(`${page(plugin)}/cron/${job}/run`, { method: "POST" });

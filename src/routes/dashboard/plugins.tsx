@@ -6,7 +6,7 @@ import { DashboardShell, Layout } from "../components/layout.tsx";
 import { CronJobRow, PluginSettings } from "../components/settings/plugin.tsx";
 import { extractFieldsFromSchema } from "../../services/config-schema.ts";
 import { parseFormToConfig } from "../../utils/form.ts";
-import { registerPluginCrons } from "../../cron-runner.ts";
+import { registerPluginCrons, resolveCronJobs } from "../../cron-runner.ts";
 import { CronLogState } from "../../domains/cron-log/schema.ts";
 
 type PluginRoutesEnv = HonoEnv & { Variables: { plugins: Plugin[] } };
@@ -30,13 +30,9 @@ const getPluginsList = async (
     const allFields = plugin.configSchema
       ? extractFieldsFromSchema(plugin.configSchema).filter((field) => field.type !== "hidden")
       : [];
-    const jobs =
-      typeof plugin.cronJobs === "function"
-        ? plugin.cronJobs(storedConfig)
-        : (plugin.cronJobs ?? []);
 
     const cronFieldKeys = new Set<string>();
-    const cronJobs = jobs.map((j) => {
+    const cronJobs = resolveCronJobs(plugin, storedConfig).map((j) => {
       const associatedFieldKeys = new Set(j.fields ?? []);
       associatedFieldKeys.forEach((k) => cronFieldKeys.add(k));
       const associatedFields: FieldInfo[] = allFields.filter((f) => associatedFieldKeys.has(f.key));
@@ -44,7 +40,7 @@ const getPluginsList = async (
         name: j.name,
         scheduleField: `${j.name}-schedule`,
         schedule: (storedConfig[`${j.name}-schedule`] as string) ?? j.schedule,
-        enabled: storedConfig[`${j.name}-enabled`] !== false,
+        enabled: j.enabled,
         fields: associatedFields,
       };
     });
@@ -152,8 +148,7 @@ export const makePluginRoutes = (plugins: Plugin[], { enableCrons = true } = {})
     if (existingResult.isErr()) return configError(existingResult.error.message);
 
     const existing = existingResult.value?.config ?? {};
-    const jobs =
-      typeof plugin.cronJobs === "function" ? plugin.cronJobs(existing) : (plugin.cronJobs ?? []);
+    const jobs = resolveCronJobs(plugin, existing);
     const cronEnabledFields = Object.fromEntries(
       jobs.map((job) => [`${job.name}-enabled`, formData[`${job.name}-enabled`] === "on"]),
     );
@@ -178,10 +173,8 @@ export const makePluginRoutes = (plugins: Plugin[], { enableCrons = true } = {})
       }
     }
 
-    const updatedJobs =
-      typeof plugin.cronJobs === "function" ? plugin.cronJobs(mergedConfig) : jobs;
-    const invalidJob = updatedJobs.find(
-      (job) => mergedConfig[`${job.name}-enabled`] !== false && !cron.validate(job.schedule),
+    const invalidJob = resolveCronJobs(plugin, mergedConfig).find(
+      (job) => job.enabled && !cron.validate(job.schedule),
     );
     if (invalidJob) return configError(`Invalid schedule for ${invalidJob.name}`);
 
@@ -223,9 +216,7 @@ export const makePluginRoutes = (plugins: Plugin[], { enableCrons = true } = {})
       );
     }
     const config = configResult.value?.config ?? {};
-    const jobs =
-      typeof plugin.cronJobs === "function" ? plugin.cronJobs(config) : (plugin.cronJobs ?? []);
-    const job = jobs.find((j) => j.name === jobName);
+    const job = resolveCronJobs(plugin, config).find((j) => j.name === jobName);
 
     if (!job) {
       return c.html(
@@ -233,7 +224,7 @@ export const makePluginRoutes = (plugins: Plugin[], { enableCrons = true } = {})
       );
     }
 
-    if (config[`${job.name}-enabled`] === false) {
+    if (!job.enabled) {
       return c.html(
         <CronJobRow pluginName={name} jobName={jobName} status="error" message="Job is disabled" />,
       );
