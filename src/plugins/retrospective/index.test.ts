@@ -90,6 +90,30 @@ describe("Weekly Retrospective", () => {
     }
   });
 
+  it("includes chat from the week under review only", async () => {
+    const h = await createTestHarness({ anthropic: { responses: ["Retro."] } });
+
+    try {
+      const today = DateTime.fromISO("2024-06-15", { zone: "utc" });
+      const sender = { chatId: "123", senderId: "1", senderName: "Jo", isBot: 0 };
+      await h.container.db
+        .insertInto("messages")
+        .values([
+          { ...sender, message: "Prior week", createdAt: "2024-06-08 23:59:59" },
+          { ...sender, message: "Finished the marathon", createdAt: "2024-06-09 00:00:00" },
+        ])
+        .execute();
+
+      await sendWeeklyRetrospective(makeMockBot(h.mockApi), h.container, "123", today);
+
+      const prompt = h.mockAnthropic.requests[0].messages[0].content;
+      expect(prompt).toContain("Finished the marathon");
+      expect(prompt).not.toContain("Prior week");
+    } finally {
+      await h.cleanup();
+    }
+  });
+
   it("returns error when no chat ID configured", async () => {
     const h = await createTestHarness({
       anthropic: { responses: ["test"] },

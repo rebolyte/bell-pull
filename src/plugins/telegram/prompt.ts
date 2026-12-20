@@ -79,6 +79,12 @@ Use the following memories to fill in the information for your briefing:
 
 {{memories}}
 
+Recent conversation with your employer, for background ("You" is you):
+
+{{messages}}
+
+Use it to follow up on open matters. If it conflicts with the memories, trust the memories. Do not repeat fun facts, greetings or remarks from your earlier messages.
+
 Response guidelines:
 
 Always follow these rules:
@@ -141,9 +147,11 @@ export const makeBriefingPrompt = (
   memoriesString: string,
   weekdaysHelp: string,
   todayStr: string,
+  transcript: string,
 ): string =>
   interpolate(prompts.briefingPrompt, {
     memories: memoriesString,
     weekdays: weekdaysHelp,
     today: todayStr,
+    messages: transcript,
   });

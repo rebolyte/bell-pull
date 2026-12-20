@@ -21,12 +21,19 @@ const generateBriefingContent = (
   { llm, memory }: BriefingDeps,
   prompts: TelegramPrompts,
   memories: CategorizedMemories,
+  transcript: string,
   today: DateTime,
 ) => {
   const weekdaysHelp = weekDayCheatsheet(today);
   const memoriesString = memory.formatCategorizedMemoriesForPrompt(memories);
   const todayStr = today.toFormat("EEEE, MMMM d");
-  const briefingPrompt = makeBriefingPrompt(prompts, memoriesString, weekdaysHelp, todayStr);
+  const briefingPrompt = makeBriefingPrompt(
+    prompts,
+    memoriesString,
+    weekdaysHelp,
+    todayStr,
+    transcript,
+  );
 
   return llm.generateText({
     messages: [{ role: "user", content: briefingPrompt }],
@@ -52,9 +59,12 @@ export const sendDailyBriefing = (
     .getConfig("telegram", configSchema)
     .andThen((telegramPluginConfig) => {
       const prompts = resolvePrompts(telegramPluginConfig);
-      return deps.memory
-        .getRelevantMemories(finalToday)
-        .andThen((memories) => generateBriefingContent(deps, prompts, memories, finalToday));
+      return ResultAsync.combine([
+        deps.memory.getRelevantMemories(finalToday),
+        deps.messages.getTranscript({ chatId: finalChatId, since: finalToday.minus({ days: 1 }) }),
+      ]).andThen(([memories, transcript]) =>
+        generateBriefingContent(deps, prompts, memories, transcript, finalToday),
+      );
     })
     .andThen((content) =>
       sendAndStoreMessage({

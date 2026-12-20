@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import type { DateTime } from "luxon";
 import { Result, ResultAsync } from "neverthrow";
 import {
   type CreateMessageInput,
@@ -9,6 +10,7 @@ import {
 } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
+import { formatTimestamp } from "../../utils/date.ts";
 import type { Deps } from "../../types/index.ts";
 import type { LLMMessageParam } from "../../services/llm.ts";
 
@@ -29,12 +31,27 @@ const storeChatMessage =
 
 const getChatHistory =
   ({ db }: MessagesDeps) =>
-  ({ chatId, limit = 50, offset = 0 }: { chatId: string; limit?: number; offset?: number }) =>
+  ({
+    chatId,
+    since,
+    limit = 50,
+    offset = 0,
+  }: {
+    chatId: string;
+    since?: DateTime;
+    limit?: number;
+    offset?: number;
+  }) =>
     ResultAsync.fromPromise(
       db
         .selectFrom("messages")
         .selectAll()
         .where("chatId", "=", chatId)
+        .where((eb) =>
+          since
+            ? eb("createdAt", ">=", since.toUTC().toFormat("yyyy-MM-dd HH:mm:ss"))
+            : eb.lit(true),
+        )
         .orderBy("createdAt", "desc")
         .orderBy("id", "desc")
         .limit(limit)
@@ -42,6 +59,19 @@ const getChatHistory =
         .execute(),
       dbError("Failed to get chat history"),
     ).andThen((rows) => Result.combine(rows.toReversed().map(parseMessage)));
+
+const getTranscript =
+  (deps: MessagesDeps) =>
+  ({ chatId, since }: { chatId: string; since: DateTime }): ResultAsync<string, AppError> =>
+    getChatHistory(deps)({ chatId, since, limit: 100 }).map(
+      (history) =>
+        history
+          .map(
+            (m) =>
+              `[${formatTimestamp(m.createdAt, deps.config.TIMEZONE)}] ${m.isBot ? "You" : m.senderName}: ${m.message}`,
+          )
+          .join("\n") || "No recent messages.",
+    );
 
 const countMessages =
   ({ db }: MessagesDeps) =>
@@ -75,7 +105,7 @@ const mapToLLM = (
 };
 
 export const makeMessagesDomain = (deps: MessagesDeps) => ({
-  ...bindDeps(deps, { storeChatMessage, getChatHistory, countMessages }),
+  ...bindDeps(deps, { storeChatMessage, getChatHistory, getTranscript, countMessages }),
   mapToLLM,
 });
 

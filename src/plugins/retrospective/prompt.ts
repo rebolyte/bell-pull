@@ -7,6 +7,12 @@ export const DEFAULT_RETRO_PROMPT = `Today's date is {{today}}. You are providin
 Recent memories from the past week:
 {{memories}}
 
+Recent conversation with your employer, for background ("You" is you):
+
+{{messages}}
+
+Use it to follow up on open matters. If it conflicts with the memories, trust the memories.
+
 Generate a weekly review with these sections:
 
 *Week in Review* - A brief opening noting the week's overall character.
@@ -23,6 +29,7 @@ export const makeRetroPrompt = (
   memoriesString: string,
   weekRange: string,
   todayStr: string,
+  transcript: string,
 ): string =>
   interpolate(template, {
     trends: trendsString
@@ -31,4 +38,5 @@ export const makeRetroPrompt = (
     memories: memoriesString,
     weekRange,
     today: todayStr,
+    messages: transcript,
   });
