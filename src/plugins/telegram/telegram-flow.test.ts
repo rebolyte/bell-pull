@@ -52,17 +52,15 @@ describe("Telegram tool-calling chat", () => {
     await app.send("Thanks");
 
     expect(app.requests).toHaveLength(4);
-    expect(app.requests[3]).toMatchObject({
-      betas: ["context-management-2025-06-27"],
-      context_management: { edits: [{ type: "clear_tool_uses_20250919" }] },
-    });
-    const rounds = app.requests[3].messages.slice(1, -2);
-    expect(rounds).toHaveLength(4);
-    expect(JSON.stringify(rounds)).not.toContain("thinking");
-    expect(rounds.map((m) => m.role)).toEqual(["assistant", "user", "assistant", "user"]);
+    const use = (name: string) => expect.objectContaining({ type: "tool_use", name });
+    const result = (text: RegExp) =>
+      expect.objectContaining({ type: "tool_result", content: re(text) });
     expect(app.requests[3].messages).toEqual([
       { role: "user", content: `${SENDER} says: Move dentist to noon, date TBD` },
-      ...rounds,
+      { role: "assistant", content: [use("search_memories")] },
+      { role: "user", content: [result(/\[ID: 7\]/)] },
+      { role: "assistant", content: [use("edit_memories"), use("search_memories")] },
+      { role: "user", content: [result(/updated #7/), result(/at noon/)] },
       { role: "assistant", content: "Updated, sir." },
       { role: "user", content: `${SENDER} says: Thanks` },
     ]);

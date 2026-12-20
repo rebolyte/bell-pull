@@ -166,7 +166,6 @@ async function askClaude(
     systemPrompt: turn.systemPrompt,
     tools: definitions,
     cache: true,
-    clearToolUses: true,
     toolChoice: turn.round === MAX_TOOL_ROUNDS ? { type: "none" } : undefined,
   });
   if (response.isOk()) return ok(afterResponse(turn, response.value, config.LOG_LEVEL === "debug"));

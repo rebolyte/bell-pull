@@ -99,11 +99,6 @@ export const createMockAnthropic = (opts: MockAnthropicOptions = {}) => {
       messages: {
         stream: streamImpl,
       },
-      beta: {
-        messages: {
-          stream: streamImpl,
-        },
-      },
     } as unknown as Anthropic,
     requests,
   };
