@@ -29,7 +29,7 @@ export const makeRetroPrompt = (
   memoriesString: string,
   weekRange: string,
   todayStr: string,
-  messagesString: string,
+  transcript: string,
 ): string =>
   interpolate(template, {
     trends: trendsString
@@ -38,5 +38,5 @@ export const makeRetroPrompt = (
     memories: memoriesString,
     weekRange,
     today: todayStr,
-    messages: messagesString,
+    messages: transcript,
   });

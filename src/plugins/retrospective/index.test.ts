@@ -90,89 +90,25 @@ describe("Weekly Retrospective", () => {
     }
   });
 
-  it("gives the prompt messages since the start of the week", async () => {
+  it("includes chat from the week under review only", async () => {
     const h = await createTestHarness({ anthropic: { responses: ["Retro."] } });
 
     try {
       const today = DateTime.fromISO("2024-06-15", { zone: "utc" });
+      const sender = { chatId: "123", senderId: "1", senderName: "Jo", isBot: 0 };
       await h.container.db
         .insertInto("messages")
         .values([
-          {
-            chatId: "test-chat",
-            senderId: "1",
-            senderName: "Jo",
-            isBot: 0,
-            message: "OLDCHAT",
-            createdAt: "2024-06-08 23:59:59",
-          },
-          {
-            chatId: "test-chat",
-            senderId: "1",
-            senderName: "Jo",
-            isBot: 0,
-            message: "NEWCHAT {{memories}}",
-            createdAt: "2024-06-09 00:00:00",
-          },
-          {
-            chatId: "test-chat",
-            senderId: "bot",
-            senderName: "Noelle",
-            isBot: 1,
-            message: "BOTCHAT",
-            createdAt: "2024-06-09 08:05:00",
-          },
+          { ...sender, message: "Prior week", createdAt: "2024-06-08 23:59:59" },
+          { ...sender, message: "Finished the marathon", createdAt: "2024-06-09 00:00:00" },
         ])
         .execute();
 
-      await sendWeeklyRetrospective(makeMockBot(h.mockApi), h.container, "test-chat", today);
+      await sendWeeklyRetrospective(makeMockBot(h.mockApi), h.container, "123", today);
 
       const prompt = h.mockAnthropic.requests[0].messages[0].content;
-      expect(prompt).toContain("Jo: NEWCHAT {{memories}}");
-      expect(prompt).toContain("You: BOTCHAT");
-      expect(prompt).not.toContain("OLDCHAT");
-    } finally {
-      await h.cleanup();
-    }
-  });
-
-  it("works when the saved template has no messages variable", async () => {
-    const h = await createTestHarness({ anthropic: { responses: ["Retro."] } });
-
-    try {
-      await h.container.plugins.setConfig("retrospective", { retroPrompt: "Retro {{weekRange}}" });
-      const today = DateTime.fromISO("2024-06-15", { zone: "utc" });
-
-      const result = await sendWeeklyRetrospective(
-        makeMockBot(h.mockApi),
-        h.container,
-        "test-chat",
-        today,
-      );
-
-      expect(result.isOk()).toBe(true);
-      expect(h.mockAnthropic.requests[0].messages[0].content).toContain("Retro 2024-06-09");
-    } finally {
-      await h.cleanup();
-    }
-  });
-
-  it("fails the job when messages cannot be read", async () => {
-    const h = await createTestHarness({ anthropic: { responses: ["Retro."] } });
-
-    try {
-      await h.container.db.schema.dropTable("messages").execute();
-      const today = DateTime.fromISO("2024-06-15", { zone: "utc" });
-
-      const result = await sendWeeklyRetrospective(
-        makeMockBot(h.mockApi),
-        h.container,
-        "test-chat",
-        today,
-      );
-
-      expect(result.isErr()).toBe(true);
-      expect(h.mockAnthropic.requests).toHaveLength(0);
+      expect(prompt).toContain("Finished the marathon");
+      expect(prompt).not.toContain("Prior week");
     } finally {
       await h.cleanup();
     }

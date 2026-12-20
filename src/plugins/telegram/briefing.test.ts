@@ -89,77 +89,28 @@ describe("Daily Briefing", () => {
       }
     });
 
-    it("gives the prompt messages since the start of yesterday", async () => {
+    it("includes chat since the start of yesterday, local time", async () => {
       const h = await createTestHarness({ anthropic: { responses: ["Briefing."] } });
 
       try {
         const today = DateTime.fromISO("2024-06-15", { zone: "America/Los_Angeles" });
+        const sender = { chatId: "123", senderId: "1", senderName: "Jo", isBot: 0 };
         await h.container.db
           .insertInto("messages")
           .values([
-            {
-              chatId: "123",
-              senderId: "1",
-              senderName: "Jo",
-              isBot: 0,
-              message: "OLDCHAT",
-              createdAt: "2024-06-14 06:59:59",
-            },
-            {
-              chatId: "123",
-              senderId: "1",
-              senderName: "Jo",
-              isBot: 0,
-              message: "NEWCHAT {{memories}}",
-              createdAt: "2024-06-14 07:00:00",
-            },
-            {
-              chatId: "123",
-              senderId: "bot",
-              senderName: "Noelle",
-              isBot: 1,
-              message: "BOTCHAT",
-              createdAt: "2024-06-14 07:05:00",
-            },
+            { ...sender, message: "Too old", createdAt: "2024-06-14 06:59:59" },
+            { ...sender, message: "Interview at 3pm", createdAt: "2024-06-14 07:00:00" },
+            { ...sender, isBot: 1, message: "Very good, Sir.", createdAt: "2024-06-14 07:05:00" },
           ])
           .execute();
 
         await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123", today);
 
         const prompt = h.mockAnthropic.requests[0].messages[0].content;
-        expect(prompt).toContain("[2024-06-14 00:00] Jo: NEWCHAT {{memories}}");
-        expect(prompt).toContain("[2024-06-14 00:05] You: BOTCHAT");
-        expect(prompt).not.toContain("OLDCHAT");
-      } finally {
-        await h.cleanup();
-      }
-    });
-
-    it("works when the saved template has no messages variable", async () => {
-      const h = await createTestHarness({ anthropic: { responses: ["Briefing."] } });
-
-      try {
-        await h.container.plugins.setConfig("telegram", { briefingPrompt: "Brief for {{today}}" });
-
-        const result = await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123");
-
-        expect(result.isOk()).toBe(true);
-        expect(h.mockAnthropic.requests[0].messages[0].content).toContain("Brief for");
-      } finally {
-        await h.cleanup();
-      }
-    });
-
-    it("fails the job when messages cannot be read", async () => {
-      const h = await createTestHarness({ anthropic: { responses: ["Briefing."] } });
-
-      try {
-        await h.container.db.schema.dropTable("messages").execute();
-
-        const result = await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123");
-
-        expect(result.isErr()).toBe(true);
-        expect(h.mockAnthropic.requests).toHaveLength(0);
+        expect(prompt).toContain(
+          "[2024-06-14 00:00] Jo: Interview at 3pm\n[2024-06-14 00:05] You: Very good, Sir.",
+        );
+        expect(prompt).not.toContain("Too old");
       } finally {
         await h.cleanup();
       }

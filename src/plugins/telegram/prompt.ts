@@ -147,11 +147,11 @@ export const makeBriefingPrompt = (
   memoriesString: string,
   weekdaysHelp: string,
   todayStr: string,
-  messagesString: string,
+  transcript: string,
 ): string =>
   interpolate(prompts.briefingPrompt, {
     memories: memoriesString,
     weekdays: weekdaysHelp,
     today: todayStr,
-    messages: messagesString,
+    messages: transcript,
   });

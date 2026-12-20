@@ -6,7 +6,6 @@ import { makeBriefingPrompt, type TelegramPrompts } from "./prompt.ts";
 import { configSchema, resolvePrompts } from "./schema.ts";
 import { AppError, appError } from "../../errors.ts";
 import type { Deps } from "../../types/index.ts";
-import type { Message } from "../../domains/messages/schema.ts";
 import type { CategorizedMemories } from "../../domains/memory/schema.ts";
 
 type BriefingDeps = Deps<"config" | "llm" | "memory" | "messages" | "plugins" | "telegram">;
@@ -19,22 +18,21 @@ const weekDayCheatsheet = (today: DateTime): string =>
   }).join("\n");
 
 const generateBriefingContent = (
-  { llm, memory, messages: messagesDomain, config }: BriefingDeps,
+  { llm, memory }: BriefingDeps,
   prompts: TelegramPrompts,
   memories: CategorizedMemories,
-  messages: Message[],
+  transcript: string,
   today: DateTime,
 ) => {
   const weekdaysHelp = weekDayCheatsheet(today);
   const memoriesString = memory.formatCategorizedMemoriesForPrompt(memories);
   const todayStr = today.toFormat("EEEE, MMMM d");
-  const messagesString = messagesDomain.formatMessagesForPrompt(messages, config.TIMEZONE);
   const briefingPrompt = makeBriefingPrompt(
     prompts,
     memoriesString,
     weekdaysHelp,
     todayStr,
-    messagesString,
+    transcript,
   );
 
   return llm.generateText({
@@ -63,12 +61,9 @@ export const sendDailyBriefing = (
       const prompts = resolvePrompts(telegramPluginConfig);
       return ResultAsync.combine([
         deps.memory.getRelevantMemories(finalToday),
-        deps.messages.getMessagesSince({
-          chatId: finalChatId,
-          since: finalToday.minus({ days: 1 }).startOf("day"),
-        }),
-      ]).andThen(([memories, messages]) =>
-        generateBriefingContent(deps, prompts, memories, messages, finalToday),
+        deps.messages.getTranscript({ chatId: finalChatId, since: finalToday.minus({ days: 1 }) }),
+      ]).andThen(([memories, transcript]) =>
+        generateBriefingContent(deps, prompts, memories, transcript, finalToday),
       );
     })
     .andThen((content) =>
