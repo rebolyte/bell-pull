@@ -2,10 +2,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import * as R from "remeda";
 import type { ToolCall } from "../../../services/llm.ts";
 import { failure, type ToolContext, type Changes } from "./define.ts";
+import { cronTools } from "./crons.ts";
 import { memoryTools } from "./memory.ts";
 import { metricsTools } from "./metrics.ts";
+import { pluginTools } from "./plugins.ts";
 
-const tools = [...memoryTools, ...metricsTools];
+const tools = [...memoryTools, ...metricsTools, ...pluginTools, ...cronTools];
 export const definitions = tools.map((tool) => tool.definition);
 
 export type ToolResults = { blocks: Anthropic.ToolResultBlockParam[]; changes: Changes };

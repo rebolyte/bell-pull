@@ -6,8 +6,9 @@ import type { PluginConfig } from "../../../domains/plugins/index.ts";
 import type { AppError } from "../../../errors.ts";
 import type { Deps } from "../../../types/index.ts";
 
-export type ToolContext = Deps<"memory" | "metrics" | "log"> & {
+export type ToolContext = Deps<"memory" | "metrics" | "log" | "plugins" | "cronLog" | "catalog"> & {
   today: string;
+  timezone: string;
   pluginConfig?: PluginConfig;
 };
 export type Changes = { saved: number; failed: number };
