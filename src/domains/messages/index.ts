@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { Result, ResultAsync } from "neverthrow";
 import {
   type CreateMessageInput,
@@ -6,7 +7,7 @@ import {
   parseMessageInput,
   toInsert,
 } from "./schema.ts";
-import { dbError } from "../../errors.ts";
+import { type AppError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
 import type { LLMMessageParam } from "../../services/llm.ts";
@@ -28,7 +29,7 @@ const storeChatMessage =
 
 const getChatHistory =
   ({ db }: MessagesDeps) =>
-  ({ chatId, limit = 50 }: { chatId: string; limit?: number }) =>
+  ({ chatId, limit = 50, offset = 0 }: { chatId: string; limit?: number; offset?: number }) =>
     ResultAsync.fromPromise(
       db
         .selectFrom("messages")
@@ -37,9 +38,22 @@ const getChatHistory =
         .orderBy("createdAt", "desc")
         .orderBy("id", "desc")
         .limit(limit)
+        .offset(offset)
         .execute(),
       dbError("Failed to get chat history"),
     ).andThen((rows) => Result.combine(rows.toReversed().map(parseMessage)));
+
+const countMessages =
+  ({ db }: MessagesDeps) =>
+  ({ chatId }: { chatId: string }): ResultAsync<number, AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("messages")
+        .select(sql<number>`count(*)`.as("total"))
+        .where("chatId", "=", chatId)
+        .executeTakeFirstOrThrow(),
+      dbError("Failed to count messages"),
+    ).map(({ total }) => total);
 
 const mapToLLM = (
   history: Message[],
@@ -61,7 +75,7 @@ const mapToLLM = (
 };
 
 export const makeMessagesDomain = (deps: MessagesDeps) => ({
-  ...bindDeps(deps, { storeChatMessage, getChatHistory }),
+  ...bindDeps(deps, { storeChatMessage, getChatHistory, countMessages }),
   mapToLLM,
 });
 

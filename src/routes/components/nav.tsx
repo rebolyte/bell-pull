@@ -17,6 +17,9 @@ export const Sidebar = ({ plugins, currentPath }: SidebarProps) => (
       <NavLink href="/dashboard/messages" currentPath={currentPath}>
         Messages
       </NavLink>
+      <NavLink href="/dashboard/cron-logs" currentPath={currentPath}>
+        Cron Logs
+      </NavLink>
     </SidebarSection>
 
     <SidebarSection title="Plugins">

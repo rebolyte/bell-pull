@@ -11,7 +11,7 @@ export const MessageSchema = z.object({
   senderName: z.string(),
   isBot: z.number().transform((v) => v === 1),
   message: z.string(),
-  createdAt: z.string().transform((v) => new Date(v)),
+  createdAt: z.string(),
 });
 
 export const CreateMessageInputSchema = z.object({
