@@ -60,7 +60,7 @@ docker login ghcr.io -u $YOUR_USERNAME
 2. `docker login ghcr.io -u $YOUR_USERNAME` (interactively paste in GH token)
 3. `mkdir ~/bell-pull-data ~/bell-pull-env`
 4. Create `~/bell-pull-env/.env` with config/auth, `DATABASE_PATH=/app/data/bell-pull.db`, `TELEGRAM_WEBHOOK_SECRET` and `SECRETS_KEY`. Keep it out of the data dir so the key doesn't land in DB backups.
-5. Install [Tailscale](https://tailscale.com/) and put `TAILSCALE_IP`, `DOMAINNAME`, `ACME_EMAIL` and `BASIC_AUTH` (`htpasswd -nB user`, `$` escaped as `$$`) in `/etc/environment`
+5. Install [Tailscale](https://tailscale.com/) and put `TAILSCALE_IP`, `DOMAINNAME`, `ACME_EMAIL` and `BASIC_AUTH` (from `htpasswd -nB user`) in `/etc/environment`
 6. `docker network create traefik_proxy`
 7. Install Traefik and add bellpull to your docker-compose.yml. Public port 8000 is served over HTTPS; admin port 8001 is reachable only over Tailscale, behind basic auth:
 
