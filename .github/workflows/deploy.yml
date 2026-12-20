@@ -77,7 +77,7 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-          VPS_IP: ${{ secrets.VPS_IP }}
+          VPS_TS_IP: ${{ secrets.VPS_TS_IP }}
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT || '22' }}
           VPS_COMPOSE_DIR: ${{ secrets.VPS_COMPOSE_DIR }}
@@ -86,4 +86,4 @@ jobs:
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_IP" "COMPOSE_DIR=$VPS_COMPOSE_DIR bash -s" < scripts/restart-container.sh
+          ssh -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_TS_IP" "COMPOSE_DIR=$VPS_COMPOSE_DIR bash -s" < scripts/restart-container.sh
