@@ -18,7 +18,16 @@ import type { ToolContext, Changes } from "./tools/define.ts";
 import { definitions, executeTools } from "./tools/index.ts";
 
 export type BotDeps = Deps<
-  "config" | "log" | "llm" | "memory" | "metrics" | "messages" | "plugins" | "telegram"
+  | "config"
+  | "log"
+  | "llm"
+  | "memory"
+  | "metrics"
+  | "messages"
+  | "plugins"
+  | "telegram"
+  | "cronLog"
+  | "catalog"
 >;
 
 type ChatTurn = {
@@ -78,7 +87,7 @@ async function respond(
 
 async function startTurn(
   { chatId }: Message,
-  { config, plugins, memory, metrics, messages, log }: BotDeps,
+  { config, plugins, memory, metrics, messages, log, cronLog, catalog }: BotDeps,
 ): Promise<Result<ChatTurn, AppError>> {
   const telegram = await plugins.getConfig("telegram", configSchema);
   if (telegram.isErr()) return err(telegram.error);
@@ -111,7 +120,17 @@ async function startTurn(
       topMetrics: metrics.formatTopMetricsForPrompt(topMetrics),
     }),
     messages: messages.mapToLLM(history),
-    toolContext: { memory, metrics, log, today: date, pluginConfig: telegram.value ?? undefined },
+    toolContext: {
+      memory,
+      metrics,
+      log,
+      plugins,
+      cronLog,
+      catalog,
+      today: date,
+      timezone: config.TIMEZONE,
+      pluginConfig: telegram.value ?? undefined,
+    },
     round: 0,
     changes: { saved: 0, failed: 0 },
   });

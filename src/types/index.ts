@@ -37,7 +37,10 @@ export type Domains = {
   cronLog: CronLogDomain;
 };
 
-export type Container = Services & Domains;
+// oxlint-disable-next-line typescript/no-explicit-any
+export type PluginCatalog = readonly Plugin<any, Container>[];
+
+export type Container = Services & Domains & { catalog: PluginCatalog };
 
 export type Deps<K extends keyof Container> = Pick<Container, K>;
 

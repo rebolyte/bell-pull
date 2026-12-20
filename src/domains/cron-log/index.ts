@@ -23,15 +23,23 @@ const write =
       dbError("Failed to write cron log"),
     ).map(() => {});
 
+type CronLogQuery = { jobName?: string; state?: number; limit?: number };
+
 const query =
   ({ db }: CronLogDeps) =>
-  (jobName?: string, limit = 50): ResultAsync<CronLogRow[], AppError> => {
-    let q = db.selectFrom("cronLog").selectAll().orderBy("createdAt", "desc").limit(limit);
-    if (jobName) q = q.where("jobName", "=", jobName);
-    return ResultAsync.fromPromise(q.execute(), dbError("Failed to query cron log")).andThen(
-      (rows) => Result.combine(rows.map(parseCronLogRow)),
-    );
-  };
+  ({ jobName, state, limit = 50 }: CronLogQuery = {}): ResultAsync<CronLogRow[], AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("cronLog")
+        .selectAll()
+        .$if(jobName !== undefined, (q) => q.where("jobName", "=", jobName!))
+        .$if(state !== undefined, (q) => q.where("state", "=", state!))
+        .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
+        .limit(limit)
+        .execute(),
+      dbError("Failed to query cron log"),
+    ).andThen((rows) => Result.combine(rows.map(parseCronLogRow)));
 
 export const makeCronLogDomain = (deps: CronLogDeps) => bindDeps(deps, { write, query });
 

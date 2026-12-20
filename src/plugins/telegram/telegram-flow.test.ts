@@ -363,4 +363,23 @@ describe("Telegram tool-calling chat", () => {
     expect(app.requests[0].system).toMatch(/\[ID: \d+\] - Likes tea/);
     expect(app.requests[0].system).toMatch(/- mood \(2 entries\)\n- energy \(1 entries\)/);
   });
+
+  it("answers questions about plugins and cron runs without exposing secrets", async () => {
+    await using app = await startApp({
+      settings: { openweather: { apiKey: "SECRETKEY123" } },
+      claude: [turn(call("list_plugins", {}), call("list_cron_runs", {})), "All is well."],
+    });
+    (
+      await app.container.cronLog.write({ jobName: "openweather-sync", state: 0, durationMs: 5 })
+    )._unsafeUnwrap();
+
+    await app.send("Are my plugins working?");
+
+    const results = JSON.stringify(toolResults(app.requests[1]));
+    for (const { name } of app.container.catalog) expect(results).toContain(name);
+    expect(results).toContain("setting apiKey: set");
+    expect(results).toContain("openweather-sync | ok | 5ms");
+    expect(results).not.toContain("SECRETKEY123");
+    expect(app.telegram.sent).toEqual(["All is well."]);
+  });
 });
