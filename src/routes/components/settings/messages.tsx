@@ -1,6 +1,7 @@
 import type { Message } from "../../../domains/messages/schema.ts";
 import { formatTimestamp } from "../../../utils/date.ts";
 import type { Page } from "../../../utils/page.ts";
+import { ClippedText, TextDetail } from "../clipped-text.tsx";
 import { Pager } from "../pager.tsx";
 
 type MessagesListProps = {
@@ -23,11 +24,14 @@ export const MessagesList = ({ messages, timezone }: MessagesListProps) => (
           <tr>
             <td>{formatTimestamp(m.createdAt, timezone)}</td>
             <td>{m.senderName}</td>
-            <td class="data-text">{m.message}</td>
+            <td class="data-text">
+              <ClippedText text={m.message} />
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
-    <Pager page={messages.page} hasOlder={messages.hasOlder} />
+    <TextDetail />
+    <Pager page={messages.page} totalPages={messages.totalPages} />
   </>
 );

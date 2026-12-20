@@ -1,6 +1,7 @@
 import { CronLogState, type CronLogRow, runDetail } from "../../../domains/cron-log/schema.ts";
 import { formatTimestamp } from "../../../utils/date.ts";
 import type { Page } from "../../../utils/page.ts";
+import { ClippedText, TextDetail } from "../clipped-text.tsx";
 import { Pager } from "../pager.tsx";
 
 type CronLogsListProps = {
@@ -27,11 +28,14 @@ export const CronLogsList = ({ runs, timezone }: CronLogsListProps) => (
             <td>{run.jobName}</td>
             <td>{run.state === CronLogState.ERROR ? "failed" : "ok"}</td>
             <td>{run.durationMs}ms</td>
-            <td class="data-text">{runDetail(run)}</td>
+            <td class="data-text">
+              <ClippedText text={runDetail(run)} />
+            </td>
           </tr>
         ))}
       </tbody>
     </table>
-    <Pager page={runs.page} hasOlder={runs.hasOlder} />
+    <TextDetail />
+    <Pager page={runs.page} totalPages={runs.totalPages} />
   </>
 );

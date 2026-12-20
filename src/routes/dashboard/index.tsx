@@ -1,5 +1,5 @@
 import { type Context, Hono } from "hono";
-import type { ResultAsync } from "neverthrow";
+import { ResultAsync } from "neverthrow";
 import type { AppError } from "../../errors.ts";
 import type { Container, HonoEnv, Plugin } from "../../types/index.ts";
 import type { PluginInfo } from "../../types/shared.ts";
@@ -48,11 +48,12 @@ const renderList = async <T,>(
   c: Context<DashboardEnv>,
   title: string,
   fetchRows: (window: { limit: number; offset: number }) => ResultAsync<T[], AppError>,
+  countRows: () => ResultAsync<number, AppError>,
   renderRows: (page: Page<T>) => unknown,
 ) => {
   const page = parsePage(c.req.query("page"));
-  const content = await fetchRows(pageWindow(page)).match(
-    (rows) => renderRows(toPage(rows, page)),
+  const content = await ResultAsync.combine([fetchRows(pageWindow(page)), countRows()]).match(
+    ([rows, total]) => renderRows(toPage(rows, total, page)),
     (error) => <FlashMessage flash="error" message={error.message} />,
   );
 
@@ -80,11 +81,12 @@ export const makeDashboardRoutes = (plugins: Plugin[]) => {
     renderPage(c, "General", <GeneralSettings flash={c.req.query("flash")} />),
   );
 
-  dashboard.get("/memories", (c) =>
-    renderList(c, "Memories", c.get("container").memory.listMemories, (memories) => (
+  dashboard.get("/memories", (c) => {
+    const { memory } = c.get("container");
+    return renderList(c, "Memories", memory.listMemories, memory.countMemories, (memories) => (
       <MemoriesList memories={memories} />
-    )),
-  );
+    ));
+  });
 
   dashboard.delete("/memories/:id", async (c) => {
     const { memory, log } = c.get("container");
@@ -106,13 +108,14 @@ export const makeDashboardRoutes = (plugins: Plugin[]) => {
         messages
           .getChatHistory({ chatId: config.TELEGRAM_CHAT_ID, ...window })
           .map((rows) => rows.toReversed()),
+      () => messages.countMessages({ chatId: config.TELEGRAM_CHAT_ID }),
       (page) => <MessagesList messages={page} timezone={config.TIMEZONE} />,
     );
   });
 
   dashboard.get("/cron-logs", (c) => {
     const { cronLog, config } = c.get("container");
-    return renderList(c, "Cron Logs", cronLog.query, (runs) => (
+    return renderList(c, "Cron Logs", cronLog.query, cronLog.countRuns, (runs) => (
       <CronLogsList runs={runs} timezone={config.TIMEZONE} />
     ));
   });

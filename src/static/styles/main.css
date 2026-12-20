@@ -152,6 +152,7 @@ body {
 
 .settings-screen h2 {
   margin-top: 0;
+  font-size: var(--font-size-3);
 }
 
 .placeholder-text {
@@ -161,21 +162,87 @@ body {
 
 .data-table {
   width: 100%;
+  padding: 0;
+  border: none;
+  border-collapse: collapse;
+  background: none;
+  box-shadow: none;
+  font-size: 0.75rem;
+  line-height: 1.3;
 }
 
-.data-table td {
-  vertical-align: top;
+.data-table :is(th, td) {
+  padding: 2px var(--size-2) 2px 0;
+  border: none;
+  border-bottom: var(--border-size-1) solid var(--surface-3);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+  vertical-align: baseline;
+  white-space: nowrap;
 }
 
-.data-text {
+.data-table .data-text {
+  width: 100%;
+  max-width: 0;
+}
+
+.clipped-text,
+.link-button {
+  all: unset;
+  cursor: pointer;
+}
+
+.clipped-text {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-button {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+.clipped-text:focus-visible,
+.link-button:focus-visible {
+  outline: 1px solid var(--link);
+}
+
+.clipped-text:focus-visible {
+  outline-offset: -1px;
+}
+
+.text-detail {
+  margin: auto;
+  width: min(90vw, 600px);
+  max-height: 80vh;
+  overflow: auto;
+  padding: var(--size-3);
+  border: var(--border-size-1) solid var(--surface-4);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: 0.8125rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .pager {
   display: flex;
-  gap: var(--size-3);
-  margin-top: var(--size-3);
+  align-items: center;
+  gap: var(--size-2);
+  margin-top: var(--size-2);
+  font-size: 0.75rem;
+}
+
+.pager button {
+  padding: 2px var(--size-2);
+  border-width: 1px;
+  box-shadow: none;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .settings-form {

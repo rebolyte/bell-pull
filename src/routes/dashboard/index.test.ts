@@ -45,10 +45,9 @@ describe("dashboard lists", () => {
     const second = await app.dashboard.view(`${name}?page=2`);
 
     expect(itemsIn(first)).toEqual(items.slice(1).toReversed());
-    expect(first).toContain('href="?page=2"');
+    expect(first).toContain("Page 1 of 2");
     expect(itemsIn(second)).toEqual(["item-01"]);
-    expect(second).toContain('href="?page=1"');
-    expect(second).not.toContain('href="?page=3"');
+    expect(second).toContain("Page 2 of 2");
   });
 
   it("deletes a memory, and offers no delete for synced ones", async () => {

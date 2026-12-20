@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { Result, ResultAsync } from "neverthrow";
 import { type CronLogEntry, type CronLogRow, parseCronLogRow } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
@@ -45,6 +46,17 @@ const query =
     ).andThen((rows) => Result.combine(rows.map(parseCronLogRow)));
   };
 
-export const makeCronLogDomain = (deps: CronLogDeps) => bindDeps(deps, { write, query });
+const countRuns =
+  ({ db }: CronLogDeps) =>
+  (): ResultAsync<number, AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("cronLog")
+        .select(sql<number>`count(*)`.as("total"))
+        .executeTakeFirstOrThrow(),
+      dbError("Failed to count cron runs"),
+    ).map(({ total }) => total);
+
+export const makeCronLogDomain = (deps: CronLogDeps) => bindDeps(deps, { write, query, countRuns });
 
 export type CronLogDomain = ReturnType<typeof makeCronLogDomain>;
