@@ -5,6 +5,7 @@ import {
   type FieldType,
 } from "../../../services/config-schema.ts";
 import type { PluginCatalog } from "../../../types/index.ts";
+import { describeCronJobs } from "../../../utils/cron-jobs.ts";
 import { clip } from "../../../utils/string.ts";
 import { databaseFailure, defineTool, failure } from "./define.ts";
 
@@ -65,12 +66,11 @@ function describePlugin(plugin: InstalledPlugin, stored: Stored | undefined, det
   ].join("\n");
 }
 
-function describeJobs({ cronJobs = [] }: InstalledPlugin, settings: Settings) {
-  const jobs = typeof cronJobs === "function" ? cronJobs(settings) : cronJobs;
-  return jobs.map(({ name, schedule }) => {
-    const enabled = settings[`${name}-enabled`] !== false;
-    return `  cron job ${name}: schedule "${schedule}", job enabled: ${yesNo(enabled)}`;
-  });
+function describeJobs(plugin: InstalledPlugin, settings: Settings) {
+  return describeCronJobs(plugin, settings).map(
+    ({ name, schedule, enabled }) =>
+      `  cron job ${name}: schedule "${schedule}", job enabled: ${yesNo(enabled)}`,
+  );
 }
 
 function describeSettings(

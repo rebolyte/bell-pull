@@ -16,10 +16,17 @@ type LlmDeps = {
   systemPrompt?: string;
 };
 
-type RateCard = { maxPromptTokens: number; input: number; output: number };
+export const MODELS = [
+  "claude-haiku-5-5",
+  "claude-sonnet-5-5",
+  "claude-opus-5-5",
+  "claude-fable-5-2",
+];
 
-const flat = (input: number, output: number): RateCard[] => [
-  { maxPromptTokens: Infinity, input, output },
+type RateCard = { maxPromptTokens: number; input: number; output: number; cacheRead?: number };
+
+const flat = (input: number, output: number, cacheRead?: number): RateCard[] => [
+  { maxPromptTokens: Infinity, input, output, cacheRead },
 ];
 
 // https://platform.claude.com/docs/en/about-claude/pricing
@@ -28,6 +35,9 @@ const MODEL_RATES: Record<string, RateCard[]> = {
     { maxPromptTokens: 100_000, input: 0.1, output: 0.5 },
     { maxPromptTokens: Infinity, input: 0.5, output: 2.5 },
   ],
+  "sonnet-5-5": flat(2, 10, 0.05),
+  "opus-5-5": flat(4, 20, 0.05),
+  "fable-5-2": flat(8, 40, 0.025),
   "opus-4-5": flat(5, 25),
   "opus-4-1": flat(15, 75),
   "opus-4-0": flat(15, 75),
@@ -64,7 +74,7 @@ export const estimateCost = (
   const inputTokens =
     usage.input_tokens +
     (usage.cache_creation_input_tokens ?? 0) * CACHE_WRITE_MULTIPLIER +
-    (usage.cache_read_input_tokens ?? 0) * CACHE_READ_MULTIPLIER;
+    (usage.cache_read_input_tokens ?? 0) * (rates.cacheRead ?? CACHE_READ_MULTIPLIER);
   const cost =
     (inputTokens / 1_000_000) * rates.input + (usage.output_tokens / 1_000_000) * rates.output;
   return `$${cost.toFixed(4)}`;

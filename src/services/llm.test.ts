@@ -36,7 +36,7 @@ describe("estimateCost", () => {
     expect(estimateCost(model, usage({ cache_read_input_tokens: 50_001 }))).toBe("$0.0525");
   });
 
-  it("bills cache writes at 1.25x and reads at 0.1x", () => {
+  it("bills cache writes at 1.25x and reads at 0.1x, or less on newer models", () => {
     const usage = makeUsage({
       input_tokens: 1_000,
       output_tokens: 0,
@@ -45,6 +45,8 @@ describe("estimateCost", () => {
     });
 
     expect(estimateCost("claude-sonnet-4-5", usage)).toBe("$0.0465");
+    expect(estimateCost("claude-sonnet-5-5", usage)).toBe("$0.0290");
+    expect(estimateCost("claude-fable-5-2", usage)).toBe("$0.1120");
   });
 });
 
