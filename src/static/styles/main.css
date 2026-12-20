@@ -150,6 +150,11 @@ body {
   padding: var(--size-5);
 }
 
+.settings-screen h3 {
+  margin-top: var(--size-4);
+  font-size: var(--font-size-1);
+}
+
 .settings-screen h2 {
   margin-top: 0;
   font-size: var(--font-size-3);
