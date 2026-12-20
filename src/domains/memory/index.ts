@@ -54,6 +54,20 @@ const getAllMemories =
       .andThen((rows) => Result.combine(rows.map(parseMemory)));
   };
 
+const listMemories =
+  ({ db }: MemoryDeps) =>
+  ({ limit, offset }: { limit: number; offset: number }): ResultAsync<Memory[], AppError> =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("memories")
+        .selectAll()
+        .orderBy("id", "desc")
+        .limit(limit)
+        .offset(offset)
+        .execute(),
+      dbError("Failed to list memories"),
+    ).andThen((rows) => Result.combine(rows.map(parseMemory)));
+
 const getRelevantMemories =
   ({ db, config }: MemoryDeps) =>
   (today?: DateTime): ResultAsync<CategorizedMemories, AppError> => {
@@ -346,6 +360,7 @@ export const makeMemoryDomain = (deps: MemoryDeps) => {
   });
   const reads = bindDeps(deps, {
     getAllMemories,
+    listMemories,
     getRelevantMemories,
     searchMemories,
   });

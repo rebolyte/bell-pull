@@ -1,7 +1,7 @@
-import { DateTime } from "luxon";
 import * as R from "remeda";
 import * as z from "zod";
-import { CronLogState, type CronLogRow } from "../../../domains/cron-log/schema.ts";
+import { CronLogState, type CronLogRow, runDetail } from "../../../domains/cron-log/schema.ts";
+import { formatTimestamp } from "../../../utils/date.ts";
 import { clip } from "../../../utils/string.ts";
 import { databaseFailure, defineTool } from "./define.ts";
 
@@ -39,21 +39,11 @@ export const cronTools = [
 ];
 
 function describeRun(run: CronLogRow, timezone: string) {
-  const finishedAt = DateTime.fromSQL(run.createdAt, { zone: "utc" })
-    .setZone(timezone)
-    .toFormat("yyyy-MM-dd HH:mm");
-  const failed = run.state === CronLogState.ERROR;
-  const status = failed ? "failed" : "ok";
-  const detail = failed ? errorMessageWithoutCause(run) : (run.result ?? "no result");
   return [
-    finishedAt,
+    formatTimestamp(run.createdAt, timezone),
     run.jobName,
-    status,
+    run.state === CronLogState.ERROR ? "failed" : "ok",
     `${run.durationMs}ms`,
-    clip(detail, MAX_DETAIL_LENGTH),
+    clip(runDetail(run), MAX_DETAIL_LENGTH),
   ].join(" | ");
-}
-
-function errorMessageWithoutCause({ error }: CronLogRow) {
-  return error ? (JSON.parse(error) as { message: string }).message : "no error details";
 }

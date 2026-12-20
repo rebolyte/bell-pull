@@ -16,6 +16,14 @@ export const CronLogRowSchema = z.object({
 export type CronLogRow = z.output<typeof CronLogRowSchema>;
 export const parseCronLogRow = parseToResult(CronLogRowSchema);
 
+// error causes can contain API keys, so only the message is shown
+export const runDetail = ({ state, result, error }: CronLogRow): string =>
+  state === CronLogState.ERROR
+    ? error
+      ? (JSON.parse(error) as { message: string }).message
+      : "no error details"
+    : (result ?? "no result");
+
 export const CronLogEntrySchema = z.object({
   jobName: z.string().min(1),
   state: z.number().refine((v) => v === 0 || v === 1),

@@ -23,16 +23,24 @@ const write =
       dbError("Failed to write cron log"),
     ).map(() => {});
 
-type CronLogQuery = { jobName?: string; state?: number; limit?: number };
+type CronLogQuery = { jobName?: string; state?: number; limit?: number; offset?: number };
 
 const query =
   ({ db }: CronLogDeps) =>
-  ({ jobName, state, limit = 50 }: CronLogQuery = {}): ResultAsync<CronLogRow[], AppError> => {
+  ({ jobName, state, limit = 50, offset = 0 }: CronLogQuery = {}): ResultAsync<
+    CronLogRow[],
+    AppError
+  > => {
     const all = db.selectFrom("cronLog").selectAll();
     const forJob = jobName === undefined ? all : all.where("jobName", "=", jobName);
     const matching = state === undefined ? forJob : forJob.where("state", "=", state);
     return ResultAsync.fromPromise(
-      matching.orderBy("createdAt", "desc").orderBy("id", "desc").limit(limit).execute(),
+      matching
+        .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
+        .limit(limit)
+        .offset(offset)
+        .execute(),
       dbError("Failed to query cron log"),
     ).andThen((rows) => Result.combine(rows.map(parseCronLogRow)));
   };

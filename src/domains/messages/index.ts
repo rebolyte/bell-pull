@@ -28,7 +28,7 @@ const storeChatMessage =
 
 const getChatHistory =
   ({ db }: MessagesDeps) =>
-  ({ chatId, limit = 50 }: { chatId: string; limit?: number }) =>
+  ({ chatId, limit = 50, offset = 0 }: { chatId: string; limit?: number; offset?: number }) =>
     ResultAsync.fromPromise(
       db
         .selectFrom("messages")
@@ -37,6 +37,7 @@ const getChatHistory =
         .orderBy("createdAt", "desc")
         .orderBy("id", "desc")
         .limit(limit)
+        .offset(offset)
         .execute(),
       dbError("Failed to get chat history"),
     ).andThen((rows) => Result.combine(rows.toReversed().map(parseMessage)));
