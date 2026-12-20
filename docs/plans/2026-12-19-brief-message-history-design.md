@@ -28,6 +28,8 @@ Recent conversation with your employer, for background ("You" is you):
 Use it to follow up on open matters. If it conflicts with the memories, trust the memories. Do not repeat fun facts, greetings or remarks from your earlier messages.
 ```
 
+The retro omits the last sentence: the week's briefings are in its transcript, and it should still review what they mentioned.
+
 ## Decisions
 
 - Variable only, no automatic append: saved prompts override defaults, so **add the snippet to both saved prompts in the dashboard, per environment**. Until then nothing changes there.

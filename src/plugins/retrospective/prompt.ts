@@ -11,7 +11,7 @@ Recent conversation with your employer, for background ("You" is you):
 
 {{messages}}
 
-Use it to follow up on open matters. If it conflicts with the memories, trust the memories. Do not repeat fun facts, greetings or remarks from your earlier messages.
+Use it to follow up on open matters. If it conflicts with the memories, trust the memories.
 
 Generate a weekly review with these sections:
 
