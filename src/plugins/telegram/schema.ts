@@ -26,7 +26,7 @@ export const configSchema = z.object({
   ),
   briefingPrompt: textarea(
     z.string().default(DEFAULT_BRIEFING_PROMPT),
-    "Variables: {{memories}}, {{weekdays}}, {{today}}",
+    "Variables: {{memories}}, {{weekdays}}, {{today}}, {{messages}}",
   ),
   apology: textarea(z.string().default(DEFAULT_APOLOGY), "Variables: none (static message)"),
   memoryInlineThreshold: number(

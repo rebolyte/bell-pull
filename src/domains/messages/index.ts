@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import type { DateTime } from "luxon";
 import { Result, ResultAsync } from "neverthrow";
 import {
   type CreateMessageInput,
@@ -8,6 +9,7 @@ import {
   toInsert,
 } from "./schema.ts";
 import { type AppError, dbError } from "../../errors.ts";
+import { formatTimestamp } from "../../utils/date.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
 import type { LLMMessageParam } from "../../services/llm.ts";
@@ -43,6 +45,22 @@ const getChatHistory =
       dbError("Failed to get chat history"),
     ).andThen((rows) => Result.combine(rows.toReversed().map(parseMessage)));
 
+const getMessagesSince =
+  ({ db }: MessagesDeps) =>
+  ({ chatId, since, limit = 100 }: { chatId: string; since: DateTime; limit?: number }) =>
+    ResultAsync.fromPromise(
+      db
+        .selectFrom("messages")
+        .selectAll()
+        .where("chatId", "=", chatId)
+        .where("createdAt", ">=", since.toUTC().toFormat("yyyy-MM-dd HH:mm:ss"))
+        .orderBy("createdAt", "desc")
+        .orderBy("id", "desc")
+        .limit(limit)
+        .execute(),
+      dbError("Failed to get recent messages"),
+    ).andThen((rows) => Result.combine(rows.toReversed().map(parseMessage)));
+
 const countMessages =
   ({ db }: MessagesDeps) =>
   ({ chatId }: { chatId: string }): ResultAsync<number, AppError> =>
@@ -74,9 +92,20 @@ const mapToLLM = (
     : withHead;
 };
 
+const formatMessagesForPrompt = (messages: Message[], timezone: string): string =>
+  messages.length === 0
+    ? "No recent messages."
+    : messages
+        .map(
+          (m) =>
+            `[${formatTimestamp(m.createdAt, timezone)}] ${m.isBot ? "You" : m.senderName}: ${m.message}`,
+        )
+        .join("\n");
+
 export const makeMessagesDomain = (deps: MessagesDeps) => ({
-  ...bindDeps(deps, { storeChatMessage, getChatHistory, countMessages }),
+  ...bindDeps(deps, { storeChatMessage, getChatHistory, getMessagesSince, countMessages }),
   mapToLLM,
+  formatMessagesForPrompt,
 });
 
 export type MessagesDomain = ReturnType<typeof makeMessagesDomain>;

@@ -15,7 +15,7 @@ const configSchema = z.object({
   "retrospective-weekly-schedule": cron(z.string().default("0 18 * * 0")),
   retroPrompt: textarea(
     z.string().default(DEFAULT_RETRO_PROMPT),
-    "Variables: {{trends}}, {{memories}}, {{weekRange}}, {{today}}",
+    "Variables: {{trends}}, {{memories}}, {{weekRange}}, {{today}}, {{messages}}",
   ),
 });
 
@@ -50,8 +50,12 @@ export const sendWeeklyRetrospective = (
     memory.getRelevantMemories(finalToday),
     plugins.getConfig(NAME, configSchema),
     plugins.getConfig("telegram", telegramConfigSchema),
+    messages.getMessagesSince({
+      chatId: finalChatId,
+      since: finalToday.minus({ days: 6 }).startOf("day"),
+    }),
   ])
-    .andThen(([trendData, categorized, retroPluginConfig, telegramConfig]) => {
+    .andThen(([trendData, categorized, retroPluginConfig, telegramConfig, recentMessages]) => {
       const retroPromptTemplate = (retroPluginConfig?.config ?? configSchema.parse({})).retroPrompt;
       const { backstory } = resolvePrompts(telegramConfig);
       const trendsString = metrics.formatTrendsForPrompt(trendData);
@@ -66,6 +70,7 @@ export const sendWeeklyRetrospective = (
         memoriesLines,
         weekRange,
         to,
+        messages.formatMessagesForPrompt(recentMessages, config.TIMEZONE),
       );
 
       return llm.generateText({

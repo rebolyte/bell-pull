@@ -6,6 +6,7 @@ import { makeBriefingPrompt, type TelegramPrompts } from "./prompt.ts";
 import { configSchema, resolvePrompts } from "./schema.ts";
 import { AppError, appError } from "../../errors.ts";
 import type { Deps } from "../../types/index.ts";
+import type { Message } from "../../domains/messages/schema.ts";
 import type { CategorizedMemories } from "../../domains/memory/schema.ts";
 
 type BriefingDeps = Deps<"config" | "llm" | "memory" | "messages" | "plugins" | "telegram">;
@@ -18,15 +19,23 @@ const weekDayCheatsheet = (today: DateTime): string =>
   }).join("\n");
 
 const generateBriefingContent = (
-  { llm, memory }: BriefingDeps,
+  { llm, memory, messages: messagesDomain, config }: BriefingDeps,
   prompts: TelegramPrompts,
   memories: CategorizedMemories,
+  messages: Message[],
   today: DateTime,
 ) => {
   const weekdaysHelp = weekDayCheatsheet(today);
   const memoriesString = memory.formatCategorizedMemoriesForPrompt(memories);
   const todayStr = today.toFormat("EEEE, MMMM d");
-  const briefingPrompt = makeBriefingPrompt(prompts, memoriesString, weekdaysHelp, todayStr);
+  const messagesString = messagesDomain.formatMessagesForPrompt(messages, config.TIMEZONE);
+  const briefingPrompt = makeBriefingPrompt(
+    prompts,
+    memoriesString,
+    weekdaysHelp,
+    todayStr,
+    messagesString,
+  );
 
   return llm.generateText({
     messages: [{ role: "user", content: briefingPrompt }],
@@ -52,9 +61,15 @@ export const sendDailyBriefing = (
     .getConfig("telegram", configSchema)
     .andThen((telegramPluginConfig) => {
       const prompts = resolvePrompts(telegramPluginConfig);
-      return deps.memory
-        .getRelevantMemories(finalToday)
-        .andThen((memories) => generateBriefingContent(deps, prompts, memories, finalToday));
+      return ResultAsync.combine([
+        deps.memory.getRelevantMemories(finalToday),
+        deps.messages.getMessagesSince({
+          chatId: finalChatId,
+          since: finalToday.minus({ days: 1 }).startOf("day"),
+        }),
+      ]).andThen(([memories, messages]) =>
+        generateBriefingContent(deps, prompts, memories, messages, finalToday),
+      );
     })
     .andThen((content) =>
       sendAndStoreMessage({
