@@ -1,11 +1,16 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import type { ResultAsync } from "neverthrow";
+import type { AppError } from "../../errors.ts";
 import type { Container, HonoEnv, Plugin } from "../../types/index.ts";
 import type { PluginInfo } from "../../types/shared.ts";
 import { DashboardShell, Layout } from "../components/layout.tsx";
+import { FlashMessage } from "../components/flash.tsx";
+import { CronLogsList } from "../components/settings/cron-logs.tsx";
 import { GeneralSettings } from "../components/settings/general.tsx";
-import { MemoriesSettings } from "../components/settings/memories.tsx";
-import { MessagesSettings } from "../components/settings/messages.tsx";
+import { MemoriesList } from "../components/settings/memories.tsx";
+import { MessagesList } from "../components/settings/messages.tsx";
 import { extractFieldsFromSchema } from "../../services/config-schema.ts";
+import { type Page, pageWindow, parsePage, toPage } from "../../utils/page.ts";
 
 type DashboardEnv = HonoEnv & { Variables: { plugins: Plugin[] } };
 
@@ -27,6 +32,40 @@ const getPluginsList = async (container: Container, plugins: Plugin[]): Promise<
   });
 };
 
+const renderPage = async (c: Context<DashboardEnv>, title: string, content: unknown) => {
+  const pluginsList = await getPluginsList(c.get("container"), c.get("plugins"));
+
+  return c.html(
+    <Layout title={`Bell Pull - ${title}`}>
+      <DashboardShell plugins={pluginsList} currentPath={c.req.path}>
+        {content}
+      </DashboardShell>
+    </Layout>,
+  );
+};
+
+const renderList = async <T,>(
+  c: Context<DashboardEnv>,
+  title: string,
+  fetchRows: (window: { limit: number; offset: number }) => ResultAsync<T[], AppError>,
+  renderRows: (page: Page<T>) => unknown,
+) => {
+  const page = parsePage(c.req.query("page"));
+  const content = await fetchRows(pageWindow(page)).match(
+    (rows) => renderRows(toPage(rows, page)),
+    (error) => <FlashMessage flash="error" message={error.message} />,
+  );
+
+  return renderPage(
+    c,
+    title,
+    <div class="settings-screen">
+      <h2>{title}</h2>
+      {content}
+    </div>,
+  );
+};
+
 export const makeDashboardRoutes = (plugins: Plugin[]) => {
   const dashboard = new Hono<DashboardEnv>();
 
@@ -37,49 +76,45 @@ export const makeDashboardRoutes = (plugins: Plugin[]) => {
 
   dashboard.get("/", (c) => c.redirect("/dashboard/general"));
 
-  dashboard.get("/general", async (c) => {
-    const container = c.get("container");
-    const pluginDefs = c.get("plugins");
-    const pluginsList = await getPluginsList(container, pluginDefs);
-    const flash = c.req.query("flash");
+  dashboard.get("/general", (c) =>
+    renderPage(c, "General", <GeneralSettings flash={c.req.query("flash")} />),
+  );
 
-    return c.html(
-      <Layout title="Bell Pull - General">
-        <DashboardShell plugins={pluginsList} currentPath="/dashboard/general">
-          <GeneralSettings flash={flash} />
-        </DashboardShell>
-      </Layout>,
+  dashboard.get("/memories", (c) =>
+    renderList(c, "Memories", c.get("container").memory.listMemories, (memories) => (
+      <MemoriesList memories={memories} />
+    )),
+  );
+
+  dashboard.delete("/memories/:id", async (c) => {
+    const { memory, log } = c.get("container");
+    return memory.deleteMemories([Number(c.req.param("id"))]).match(
+      () => c.body(null, 200),
+      (error) => {
+        log.error("Failed to delete memory", { error });
+        return c.text(error.message, 500);
+      },
     );
   });
 
-  dashboard.get("/memories", async (c) => {
-    const container = c.get("container");
-    const pluginDefs = c.get("plugins");
-    const pluginsList = await getPluginsList(container, pluginDefs);
-    const flash = c.req.query("flash");
-
-    return c.html(
-      <Layout title="Bell Pull - Memories">
-        <DashboardShell plugins={pluginsList} currentPath="/dashboard/memories">
-          <MemoriesSettings flash={flash} />
-        </DashboardShell>
-      </Layout>,
+  dashboard.get("/messages", (c) => {
+    const { messages, config } = c.get("container");
+    return renderList(
+      c,
+      "Messages",
+      (window) =>
+        messages
+          .getChatHistory({ chatId: config.TELEGRAM_CHAT_ID, ...window })
+          .map((rows) => rows.toReversed()),
+      (page) => <MessagesList messages={page} timezone={config.TIMEZONE} />,
     );
   });
 
-  dashboard.get("/messages", async (c) => {
-    const container = c.get("container");
-    const pluginDefs = c.get("plugins");
-    const pluginsList = await getPluginsList(container, pluginDefs);
-    const flash = c.req.query("flash");
-
-    return c.html(
-      <Layout title="Bell Pull - Messages">
-        <DashboardShell plugins={pluginsList} currentPath="/dashboard/messages">
-          <MessagesSettings flash={flash} />
-        </DashboardShell>
-      </Layout>,
-    );
+  dashboard.get("/cron-logs", (c) => {
+    const { cronLog, config } = c.get("container");
+    return renderList(c, "Cron Logs", cronLog.query, (runs) => (
+      <CronLogsList runs={runs} timezone={config.TIMEZONE} />
+    ));
   });
 
   return dashboard;

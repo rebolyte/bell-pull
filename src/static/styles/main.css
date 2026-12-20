@@ -159,6 +159,25 @@ body {
   font-style: italic;
 }
 
+.data-table {
+  width: 100%;
+}
+
+.data-table td {
+  vertical-align: top;
+}
+
+.data-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pager {
+  display: flex;
+  gap: var(--size-3);
+  margin-top: var(--size-3);
+}
+
 .settings-form {
   display: grid;
   grid-template-columns: auto 1fr;

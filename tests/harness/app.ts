@@ -11,7 +11,13 @@ import { createMockAnthropic } from "../fixtures/mocks.ts";
 import { makeDashboard } from "./dashboard.ts";
 import { makeFakeTelegram } from "./fake-telegram.ts";
 
-type MemorySeed = { id?: number; text: string; date?: string | null; source?: string };
+type MemorySeed = {
+  id?: number;
+  text: string;
+  date?: string | null;
+  source?: string;
+  externalId?: string;
+};
 type MetricSeed = { metric: string; date: string; value: number; unit?: string; source: string };
 
 export type StartAppOptions = {

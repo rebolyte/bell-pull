@@ -22,8 +22,15 @@ const applyChanges = (controls: Control[], changes: FormChanges): Control[] => {
 export const makeDashboard = (admin: Hono<HonoEnv>) => {
   const page = (plugin: string) => `/dashboard/plugins/${plugin}`;
 
+  const view = async (path: string) => (await admin.request(`/dashboard/${path}`)).text();
+
   return {
-    view: async (plugin: string) => (await admin.request(page(plugin))).text(),
+    view,
+
+    deletableMemories: async () =>
+      [...(await view("memories")).matchAll(/hx-delete="([^"]*)"/g)].map((m) => m[1]),
+
+    deleteMemory: (id: number) => admin.request(`/dashboard/memories/${id}`, { method: "DELETE" }),
 
     save: async (plugin: string, changes: FormChanges) => {
       const html = await (await admin.request(page(plugin))).text();

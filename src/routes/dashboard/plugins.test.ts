@@ -78,11 +78,11 @@ describe("plugin settings page", () => {
       settings: { "google-calendar": { ...client, accessToken: "token" }, ticktick: client },
     });
 
-    const connected = await app.dashboard.view("google-calendar");
+    const connected = await app.dashboard.view("plugins/google-calendar");
     expect(connected).toContain('href="/oauth/google-calendar/authorize"');
     expect(connected).toContain("Reconnect");
 
-    const disconnected = await app.dashboard.view("ticktick");
+    const disconnected = await app.dashboard.view("plugins/ticktick");
     expect(disconnected).toContain('href="/oauth/ticktick/authorize"');
     expect(disconnected).not.toContain("Reconnect");
   });
