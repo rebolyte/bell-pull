@@ -150,14 +150,14 @@ body {
   padding: var(--size-5);
 }
 
-.settings-screen h3 {
-  margin-top: var(--size-4);
-  font-size: var(--font-size-1);
-}
-
 .settings-screen h2 {
   margin-top: 0;
   font-size: var(--font-size-3);
+}
+
+.settings-screen h3 {
+  margin-top: var(--size-4);
+  font-size: var(--font-size-1);
 }
 
 .placeholder-text {
@@ -282,6 +282,8 @@ body {
 .settings-form .field select {
   flex: 1;
   min-width: 0;
+  /* insets the native arrow, which ignores padding */
+  border-inline-end: var(--size-3) solid transparent;
 }
 
 .settings-form .form-row {
