@@ -15,6 +15,7 @@ import {
 import type { Deps } from "../../types/index.ts";
 import { makeFooter } from "./footer.ts";
 import type { ToolContext, Changes } from "./tools/define.ts";
+import { toStoredContext } from "./tools/context.ts";
 import { definitions, executeTools } from "./tools/index.ts";
 
 export type BotDeps = Deps<
@@ -32,13 +33,14 @@ export type BotDeps = Deps<
 
 type ChatTurn = {
   systemPrompt: string;
-  messages: LLMMessageParam[];
+  history: LLMMessageParam[];
+  rounds: LLMMessageParam[];
   toolContext: ToolContext;
   round: number;
   changes: Changes;
 };
 
-type Reply = { content: string; footer?: string };
+type Reply = { content: string; footer?: string; llmContext?: LLMMessageParam[] };
 
 type State =
   | { step: "askClaude"; turn: ChatTurn }
@@ -119,7 +121,8 @@ async function startTurn(
       date,
       topMetrics: metrics.formatTopMetricsForPrompt(topMetrics),
     }),
-    messages: messages.mapToLLM(history),
+    history: messages.mapToLLM(history),
+    rounds: [],
     toolContext: {
       memory,
       metrics,
@@ -159,7 +162,7 @@ async function askClaude(
   { llm, log, config }: Deps<"llm" | "log" | "config">,
 ): Promise<Result<State, AppError>> {
   const response = await llm.generate({
-    messages: turn.messages,
+    messages: [...turn.history, ...turn.rounds],
     systemPrompt: turn.systemPrompt,
     tools: definitions,
     cache: true,
@@ -169,16 +172,16 @@ async function askClaude(
   if (turn.round === 0) return err(response.error);
 
   log.error("LLM call failed after tools ran", { error: response.error });
-  return ok({ step: "done", reply: fallback(turn.changes) });
+  return ok({ step: "done", reply: fallback(turn) });
 }
 
 function afterResponse(turn: ChatTurn, response: LLMReply, debug: boolean): State {
   const done = (reply: Reply): State => ({ step: "done", reply });
 
-  if (response.stopReason === "refusal") return done(fallback(turn.changes, REFUSAL_MESSAGE));
-  if (response.stopReason === "max_tokens") return done(fallback(turn.changes));
-  if (!response.toolCalls.length) return done(completedReply(response.text, turn.changes, debug));
-  if (turn.round === MAX_TOOL_ROUNDS) return done(fallback(turn.changes));
+  if (response.stopReason === "refusal") return done(fallback(turn, REFUSAL_MESSAGE));
+  if (response.stopReason === "max_tokens") return done(fallback(turn));
+  if (!response.toolCalls.length) return done(completedReply(response.text, turn, debug));
+  if (turn.round === MAX_TOOL_ROUNDS) return done(fallback(turn));
   return { step: "runTools", turn, response };
 }
 
@@ -188,8 +191,8 @@ async function runTools(turn: ChatTurn, response: LLMReply): Promise<State> {
     step: "askClaude",
     turn: {
       ...turn,
-      messages: [
-        ...turn.messages,
+      rounds: [
+        ...turn.rounds,
         { role: "assistant", content: response.content },
         { role: "user", content: blocks },
       ],
@@ -202,10 +205,16 @@ async function runTools(turn: ChatTurn, response: LLMReply): Promise<State> {
   };
 }
 
-const fallback = (changes: Changes, content = NO_RESPONSE_MESSAGE): Reply => ({
+const withContext = ({ rounds }: ChatTurn) =>
+  rounds.length ? { llmContext: toStoredContext(rounds) } : {};
+
+const fallback = (turn: ChatTurn, content = NO_RESPONSE_MESSAGE): Reply => ({
   content,
-  footer: makeFooter(changes, true),
+  footer: makeFooter(turn.changes, true),
+  ...withContext(turn),
 });
 
-const completedReply = (text: string, changes: Changes, debug: boolean): Reply =>
-  text.trim() ? { content: text, footer: makeFooter(changes, debug) } : fallback(changes);
+const completedReply = (text: string, turn: ChatTurn, debug: boolean): Reply =>
+  text.trim()
+    ? { content: text, footer: makeFooter(turn.changes, debug), ...withContext(turn) }
+    : fallback(turn);

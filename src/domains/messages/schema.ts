@@ -1,8 +1,18 @@
+import { Result } from "neverthrow";
 import * as z from "zod";
+import type { LLMMessageParam } from "../../services/llm.ts";
 import { parseToResult } from "../../utils/validate.ts";
 
 // TODO we may also want to do kysely's helper here or in db service
 // type Message = Selectable<MessagesTable>;
+
+const parseContext = Result.fromThrowable(JSON.parse, () => null);
+
+const toContext = (raw: string | null): LLMMessageParam[] | null => {
+  if (raw === null) return null;
+  const parsed = parseContext(raw);
+  return parsed.isOk() && Array.isArray(parsed.value) ? parsed.value : null;
+};
 
 export const MessageSchema = z.object({
   id: z.number(),
@@ -11,6 +21,7 @@ export const MessageSchema = z.object({
   senderName: z.string(),
   isBot: z.number().transform((v) => v === 1),
   message: z.string(),
+  llmContext: z.string().nullable().transform(toContext),
   createdAt: z.string(),
 });
 
@@ -20,6 +31,7 @@ export const CreateMessageInputSchema = z.object({
   senderName: z.string().min(1),
   message: z.string().min(1).max(4000),
   isBot: z.boolean().default(false),
+  llmContext: z.custom<LLMMessageParam[]>((v) => Array.isArray(v)).optional(),
 });
 
 export type Message = z.output<typeof MessageSchema>;
@@ -34,4 +46,5 @@ export const toInsert = (msg: z.output<typeof CreateMessageInputSchema>) => ({
   senderName: msg.senderName,
   isBot: msg.isBot ? 1 : 0,
   message: msg.message,
+  llmContext: msg.llmContext?.length ? JSON.stringify(msg.llmContext) : null,
 });

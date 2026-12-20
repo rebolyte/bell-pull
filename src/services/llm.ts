@@ -139,6 +139,13 @@ const generate =
           ...(tools ? { tools } : {}),
           ...(toolChoice ? { tool_choice: toolChoice } : {}),
           ...(cache ? { cache_control: { type: "ephemeral" as const } } : {}),
+          // Server-side context editing: clears old tool results, keeps the tool_use calls.
+          // Bring back if chat history grows large (watch usage.input_tokens); today the
+          // 50-message window and 4000-char tool result cap keep it small. Requires
+          // anthropic.beta.messages.stream with betas: ["context-management-2025-06-27"].
+          // ...(clearToolUses
+          //   ? { context_management: { edits: [{ type: "clear_tool_uses_20250919" }] } }
+          //   : {}),
         })
         .finalMessage(),
       llmError("Claude API call failed"),

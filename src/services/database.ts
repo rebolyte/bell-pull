@@ -31,6 +31,7 @@ export interface MessagesTable {
   senderName: string;
   message: string;
   isBot: number;
+  llmContext: string | null;
   createdAt: Generated<string>;
 }
 

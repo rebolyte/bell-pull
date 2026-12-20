@@ -14,6 +14,7 @@ import { type RetryFn, withRetry } from "../../utils/retry.ts";
 import { AppConfig } from "../../services/config.ts";
 import type { Logger } from "../../services/logger.ts";
 import { match } from "ts-pattern";
+import type { LLMMessageParam } from "../../services/llm.ts";
 import { DEFAULT_APOLOGY } from "./prompt.ts";
 
 export const BOT_SENDER_ID = "MechMaidBot";
@@ -86,6 +87,7 @@ export const sendAndStoreMessage = ({
   config,
   retry = withRetry(),
   footer,
+  llmContext,
 }: {
   msgCtx: Pick<MessageContext, "api" | "chatId">;
   content: string;
@@ -95,6 +97,7 @@ export const sendAndStoreMessage = ({
   config?: AppConfig;
   retry?: RetryFn;
   footer?: string;
+  llmContext?: LLMMessageParam[];
 }): ResultAsync<string[], AppError> => {
   // Telegram has a 4096 character limit per message, so we might need to split it
   const MAX_LENGTH = 4000;
@@ -122,6 +125,7 @@ export const sendAndStoreMessage = ({
         senderName,
         message: chunk,
         isBot: true,
+        llmContext: index === 0 ? llmContext : undefined,
       });
 
       if (dbResult.isErr()) {
