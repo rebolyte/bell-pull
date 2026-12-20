@@ -58,15 +58,17 @@ docker login ghcr.io -u $YOUR_USERNAME
 
 1. Install Docker
 2. `docker login ghcr.io -u $YOUR_USERNAME` (interactively paste in GH token)
-3. `mkdir ~/bell-pull-data`
-4. Manually create or `scp` up `~/bell-pull-data/.env` with config/auth and `DATABASE_PATH=/app/data/bell-pull.db`
-5. Install Traefik, add this service to your docker-compose.yml:
+3. `mkdir ~/bell-pull-data ~/bell-pull-env`
+4. Create `~/bell-pull-env/.env` with config/auth, `DATABASE_PATH=/app/data/bell-pull.db`, `TELEGRAM_WEBHOOK_SECRET` and `SECRETS_KEY`. Keep it out of the data dir so the key doesn't land in DB backups.
+5. Install [Tailscale](https://tailscale.com/) and put `TAILSCALE_IP`, `DOMAINNAME`, `ACME_EMAIL` and `BASIC_AUTH` (`htpasswd -nB user`, `$` escaped as `$$`) in `/etc/environment`
+6. `docker network create traefik_proxy`
+7. Install Traefik and add bellpull to your docker-compose.yml. Public port 8000 is served over HTTPS; admin port 8001 is reachable only over Tailscale, behind basic auth:
 
 <details>
 <summary>docker-compose.yml</summary>
 
 ```yaml
-# set env vars in /etc/environment
+# env vars are set in /etc/environment
 
 services:
   traefik:
@@ -76,36 +78,70 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "${TAILSCALE_IP}:8084:8084" # Tailscale-only bellpull admin
     command:
+      - --log.level=INFO
       - --providers.docker=true
       - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=traefik_proxy
       - --entrypoints.web.address=:80
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
-      - --certificatesresolvers.letsencrypt.acme.email=$YOUR_EMAIL
+      - --entrypoints.ts-bellpull.address=:8084
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}
       - --certificatesresolvers.letsencrypt.acme.storage=/etc/traefik/acme.json
       - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./acme.json:/etc/traefik/acme.json
+    networks:
+      - traefik_proxy
+      - bellpull
 
   bellpull:
-    image: ghcr.io/rebolyte/bell-pull:latest
+    image: ghcr.io/rebolyte/bell-pull:${BELLPULL_TAG:-latest}
     container_name: bellpull
     restart: unless-stopped
     labels:
       - traefik.enable=true
-      - traefik.http.routers.bellpull.rule=Host(`bellpull.${DOMAINNAME}`)
-      - traefik.http.routers.bellpull.entrypoints=websecure
-      - traefik.http.routers.bellpull.tls.certresolver=letsencrypt
-      - traefik.http.services.bellpull.loadbalancer.server.port=8000
+      - traefik.docker.network=bellpull
+
+      # Public (port 8000): Telegram webhook, health ingest, OAuth callbacks
+      - traefik.http.routers.bellpull-public.rule=Host(`bellpull.${DOMAINNAME}`)
+      - traefik.http.routers.bellpull-public.entrypoints=websecure
+      - traefik.http.routers.bellpull-public.tls.certresolver=letsencrypt
+      - traefik.http.routers.bellpull-public.service=bellpull-public-svc
+      - traefik.http.services.bellpull-public-svc.loadbalancer.server.port=8000
+
+      # Admin (port 8001): Tailscale only, basic auth
+      - traefik.http.routers.bellpull-admin.rule=PathPrefix(`/`)
+      - traefik.http.routers.bellpull-admin.entrypoints=ts-bellpull
+      - traefik.http.routers.bellpull-admin.service=bellpull-admin-svc
+      - traefik.http.routers.bellpull-admin.middlewares=bellpull-admin-auth
+      - traefik.http.middlewares.bellpull-admin-auth.basicauth.users=${BASIC_AUTH}
+      - traefik.http.services.bellpull-admin-svc.loadbalancer.server.port=8001
     env_file:
-      - ~/bell-pull-data/.env
+      - ~/bell-pull-env/.env
     volumes:
       - ~/bell-pull-data:/app/data
+    networks:
+      - bellpull # shared only with traefik, so other containers can't reach 8000/8001
+
+networks:
+  traefik_proxy:
+    external: true
+  bellpull:
+    name: bellpull # fixed name so the traefik.docker.network label matches
 ```
 
 </details>
+
+Notes:
+
+- Restrict port 8084 to your own devices with [Tailscale ACLs](https://tailscale.com/kb/1018/acls).
+- Set `ADMIN_BASIC_AUTH=user:pass` in `.env` too if you want the app itself to require auth on 8001, regardless of how it's reached.
+- Avoid mounting `~/bell-pull-env` into any other container (DB viewers, etc.).
 
 ### Telegram setup
 

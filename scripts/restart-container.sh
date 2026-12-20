@@ -6,11 +6,12 @@ set -euo pipefail
 COMPOSE_DIR="${COMPOSE_DIR:-.}"
 SERVICE_NAME="${SERVICE_NAME:-bellpull}"
 DATA_DIR=~/bell-pull-data
+ENV_FILE="${ENV_FILE:-$HOME/bell-pull-env/.env}"
 
 mkdir -p "$DATA_DIR"
 
-if [[ ! -f "$DATA_DIR/.env" ]]; then
-    echo "Error: .env file not found at $DATA_DIR/.env"
+if [[ ! -f "$ENV_FILE" ]]; then
+    echo "Error: .env file not found at $ENV_FILE"
     echo "Create it with production values (see .env.example)"
     exit 1
 fi
