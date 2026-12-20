@@ -176,7 +176,7 @@ export const refreshPluginToken = (
   return container.plugins
     .requireConfig(
       pluginName,
-      oauthClientConfigSchema.extend({ refreshToken: z.string().optional() }),
+      oauthClientConfigSchema.extend({ refreshToken: z.string().nullish() }),
     )
     .andThen((configRow) => {
       const config = configRow.config;

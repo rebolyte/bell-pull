@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { Hono } from "hono";
-import { OAuth2RequestError, type OAuth2Tokens } from "arctic";
+import { OAuth2RequestError, OAuth2Tokens } from "arctic";
 import { createTestHarness, type TestHarness } from "../../tests/fixtures/container.ts";
 import type { HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
+import { configSchema as googleCalendarSchema } from "../plugins/google-calendar/schema.ts";
+import { configSchema as ticktickSchema } from "../plugins/ticktick/schema.ts";
 import { refreshPluginToken, registerOAuthRoutes } from "./oauth.ts";
 
 const NAME = "fake";
@@ -65,6 +67,36 @@ describe("OAuth routes", () => {
     expect(await storedToken()).toBe("access-1");
   });
 
+  it.each([
+    ["ticktick", ticktickSchema],
+    ["google-calendar", googleCalendarSchema],
+  ] as const)(
+    "saves config %s can read when no refresh token is returned",
+    async (name, schema) => {
+      const oauth: OAuthSetup = {
+        ...fakeOAuth,
+        createClient: () => ({
+          ...fakeOAuth.createClient("", "", ""),
+          validateAuthorizationCode: async () =>
+            new OAuth2Tokens({ access_token: "access-1", expires_in: 3600 }),
+        }),
+      };
+      registerOAuthRoutes(apps, name, oauth, h.container);
+      await h.container.plugins.setConfig(name, { clientId: "id", clientSecret: "secret" });
+      const authorized = await apps.admin.request(`/oauth/${name}/authorize`);
+      const state = new URL(authorized.headers.get("location")!).searchParams.get("state")!;
+      const res = await apps.public.request(`/oauth/${name}/callback?code=abc&state=${state}`);
+      expect(res.status).toBe(302);
+
+      const result = await h.container.plugins.requireConfig<{ accessToken?: string }>(
+        name,
+        schema,
+      );
+
+      expect(result._unsafeUnwrap().config.accessToken).toBe("access-1");
+    },
+  );
+
   it("rejects a state authorize did not issue", async () => {
     await authorize();
     const res = await callback("forged");
@@ -119,6 +151,15 @@ describe("refreshPluginToken", () => {
     expect(result._unsafeUnwrapErr().message).toContain("Token refresh failed");
     return (await h.container.plugins.getConfig(NAME))._unsafeUnwrap()?.config;
   };
+
+  it("reports a missing refresh token when the stored one is null", async () => {
+    await using h = await createTestHarness();
+    (await h.container.plugins.setConfig(NAME, { ...stored, refreshToken: null }))._unsafeUnwrap();
+
+    const result = await refreshPluginToken(NAME, fakeOAuth, h.container);
+
+    expect(result._unsafeUnwrapErr().message).toContain("No refresh token available");
+  });
 
   it("drops only the tokens when the provider rejects the refresh token", async () => {
     await using h = await createTestHarness();

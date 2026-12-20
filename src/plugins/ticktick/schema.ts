@@ -6,7 +6,7 @@ export const configSchema = z.object({
   clientSecret: secret(z.string().min(1)),
   "ticktick-sync-schedule": cron(z.string().default("0 */6 * * *")),
   accessToken: managed(z.string().optional()),
-  refreshToken: managed(z.string().optional()),
+  refreshToken: managed(z.string().nullish()),
   tokenExpiresAt: managed(z.string().optional()),
   selectedProjects: hidden(z.array(z.string()).default([])),
   inboxProjectId: hidden(z.string().optional()),
