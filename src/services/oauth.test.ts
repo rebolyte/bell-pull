@@ -120,6 +120,15 @@ describe("refreshPluginToken", () => {
     return (await h.container.plugins.getConfig(NAME))._unsafeUnwrap()?.config;
   };
 
+  it("reports a missing refresh token when the stored one is null", async () => {
+    await using h = await createTestHarness();
+    (await h.container.plugins.setConfig(NAME, { ...stored, refreshToken: null }))._unsafeUnwrap();
+
+    const result = await refreshPluginToken(NAME, fakeOAuth, h.container);
+
+    expect(result._unsafeUnwrapErr().message).toContain("No refresh token available");
+  });
+
   it("drops only the tokens when the provider rejects the refresh token", async () => {
     await using h = await createTestHarness();
     expect(await configAfterRefresh(h, failingOAuth(invalidGrant()))).toEqual(settings);

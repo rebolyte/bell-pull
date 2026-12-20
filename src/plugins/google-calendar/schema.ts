@@ -8,7 +8,7 @@ export const configSchema = z.object({
   "google-calendar-sync-schedule": cron(z.string().default("0 */6 * * *")),
   // managed by OAuth flow
   accessToken: managed(z.string().optional()),
-  refreshToken: managed(z.string().optional()),
+  refreshToken: managed(z.string().nullish()),
   tokenExpiresAt: managed(z.string().optional()),
 });
 
