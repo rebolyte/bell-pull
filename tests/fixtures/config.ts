@@ -10,6 +10,7 @@ export const testConfig: AppConfig = {
   RATE_LIMIT_DELAY_MS: 0,
   TELEGRAM_BOT_TOKEN: "test-bot-token",
   TELEGRAM_CHAT_ID: "123456",
+  TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
   ANTHROPIC_API_KEY: "test-api-key",
   ANTHROPIC_MODEL: "claude-haiku-5-5",
   ANTHROPIC_MAX_TOKENS: 1024,

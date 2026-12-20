@@ -34,6 +34,7 @@ describe("migrate.ts", () => {
         DATABASE_PATH: dbPath,
         TELEGRAM_BOT_TOKEN: "1:test",
         TELEGRAM_CHAT_ID: "1",
+        TELEGRAM_WEBHOOK_SECRET: "test-secret",
         ANTHROPIC_API_KEY: "test",
       },
     }).exitCode;

@@ -59,7 +59,10 @@ export const telegramPlugin: Plugin<TelegramConfig, BotDeps> = {
     // https://grammy.dev/guide/deployment-types
     apps.public.use(
       "/webhook/telegram",
-      telegramWebhookCallback(bot, "hono", { onTimeout: "return" }),
+      telegramWebhookCallback(bot, "hono", {
+        onTimeout: "return",
+        secretToken: container.config.TELEGRAM_WEBHOOK_SECRET,
+      }),
     );
   },
   cronJobs: (config) => [

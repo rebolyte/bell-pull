@@ -58,20 +58,33 @@ export const startApp = async (opts: StartAppOptions = {}) => {
 
   const apps = await makeServers(container, { enableCrons: false });
 
+  const updateBody = (text: string, from: string) =>
+    JSON.stringify({
+      update_id: 1,
+      message: {
+        message_id: 1,
+        date: Math.floor(Date.now() / 1000),
+        chat: { id: Number(from), type: "private", first_name: SENDER },
+        from: { id: 456, is_bot: false, first_name: SENDER },
+        text,
+      },
+    });
+
+  const webhook = (text: string, headers: Record<string, string> = {}) =>
+    apps.public.request("/webhook/telegram", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: updateBody(text, chatId),
+    });
+
   const send = async (text: string, from = chatId) => {
     const res = await apps.public.request("/webhook/telegram", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        update_id: 1,
-        message: {
-          message_id: 1,
-          date: Math.floor(Date.now() / 1000),
-          chat: { id: Number(from), type: "private", first_name: SENDER },
-          from: { id: 456, is_bot: false, first_name: SENDER },
-          text,
-        },
-      }),
+      headers: {
+        "content-type": "application/json",
+        "x-telegram-bot-api-secret-token": config.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: updateBody(text, from),
     });
     expect(res.status).toBe(200);
   };
@@ -80,6 +93,7 @@ export const startApp = async (opts: StartAppOptions = {}) => {
     db,
     container,
     send,
+    webhook,
     requests: claude.requests,
     telegram: telegram.state,
     dashboard: makeDashboard(apps.admin),

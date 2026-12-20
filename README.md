@@ -109,10 +109,10 @@ services:
 
 ### Telegram setup
 
-Once you have your domain set up, set your Telegram bot's webhook callback with a GET request to `https://api.telegram.org/bot<token>/setWebhook?url=<url>` where `url` is `$YOUR_FQDN/webhook/telegram`. Example:
+Once you have your domain set up, set your Telegram bot's webhook callback with a GET request to `https://api.telegram.org/bot<token>/setWebhook?url=<url>&secret_token=<secret>` where `url` is `$YOUR_FQDN/webhook/telegram` and `secret` is your `TELEGRAM_WEBHOOK_SECRET` (generate with `openssl rand -hex 32`). Requests without the matching `X-Telegram-Bot-Api-Secret-Token` header are rejected. Example:
 
 ```bash
-curl -X GET 'https://api.telegram.org/bot1234:xxx/setWebhook?url=https%3A%2F%2Frando.trycloudflare.com%2Fwebhook%2Ftelegram'
+curl -X GET 'https://api.telegram.org/bot1234:xxx/setWebhook?url=https%3A%2F%2Frando.trycloudflare.com%2Fwebhook%2Ftelegram&secret_token=YOUR_SECRET'
 ```
 
 See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) and [here](https://core.telegram.org/bots/api#setwebhook).
