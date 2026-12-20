@@ -127,17 +127,48 @@ mise run deploy
 
 Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH.
 
+The runner joins the tailnet as an ephemeral `tag:ci` node and SSHes to the VPS over Tailscale, so public SSH stays closed.
+
 One-time setup:
 
-1. Create a deploy key: `ssh-keygen -t ed25519 -f bellpull-deploy -N ""`. Append `bellpull-deploy.pub` to `~/.ssh/authorized_keys` on the VPS.
-2. Get the host key: `ssh-keyscan -p <port> <vps-ip>`.
-3. Add repo secrets (Settings -> Secrets and variables -> Actions):
+1. On the VPS, install Tailscale and join as a tagged node (tagged nodes don't expire):
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --advertise-tags=tag:server
+   sudo tailscale set --auto-update
+   ```
+
+2. In the Tailscale access controls, add:
+
+   ```json
+   "tagOwners": {
+     "tag:server": ["autogroup:admin"],
+     "tag:ci": ["autogroup:admin"]
+   },
+   "grants": [
+     { "src": ["tag:ci"], "dst": ["tag:server"], "ip": ["22"] },
+     { "src": ["autogroup:member"], "dst": ["tag:server"], "ip": ["*"] }
+   ]
+   ```
+
+3. Create a Tailscale OAuth client (Settings -> OAuth clients) with `auth_keys` write scope and tag `tag:ci`.
+4. Create a deploy key: `ssh-keygen -t ed25519 -f bellpull-deploy -N ""`. Append `bellpull-deploy.pub` to `~/.ssh/authorized_keys` on the VPS.
+5. Get the host key over the tailnet: `ssh-keyscan -p <port> <tailscale-ip>`.
+6. Add repo secrets (Settings -> Secrets and variables -> Actions):
+   - `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`: from step 3
    - `VPS_SSH_KEY`: contents of `bellpull-deploy` (private key)
-   - `VPS_KNOWN_HOSTS`: output of step 2
-   - `VPS_IP`, `VPS_USER`, `VPS_COMPOSE_DIR`, and optionally `VPS_SSH_PORT` (defaults to 22)
-4. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
-5. If `main` is protected, allow GitHub Actions to bypass so the version bump commit can be pushed.
-6. If the DigitalOcean firewall restricts SSH by IP, GitHub runner IPs will be blocked. Open SSH (key-only auth) or use Tailscale.
+   - `VPS_KNOWN_HOSTS`: output of step 5
+   - `VPS_IP`: the VPS Tailscale IP (100.x) or MagicDNS name
+   - `VPS_USER`, `VPS_COMPOSE_DIR`, and optionally `VPS_SSH_PORT` (defaults to 22)
+7. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
+8. If `main` is protected, allow GitHub Actions to bypass so the version bump commit can be pushed.
+9. Confirm `ssh <user>@<tailscale-ip>` works, then remove the inbound port 22 rule from the DigitalOcean cloud firewall (keep 80/443). Leave `sshd` running.
+
+Break-glass if Tailscale is down:
+
+1. Add a DigitalOcean cloud firewall rule allowing port 22 from your current IP only, SSH in via the public IP, fix, remove the rule.
+2. Use the Recovery Console (droplet -> Access). Needs a root password, so set one ahead of time (`sudo passwd root`).
 
 ## Inspiration
 

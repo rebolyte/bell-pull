@@ -67,6 +67,12 @@ jobs:
           TAG: v${{ steps.version.outputs.version }}
         run: gh release create "$TAG" --title "Release $TAG" --generate-notes
 
+      - uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
       - name: Deploy to VPS
         env:
           SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
