@@ -71,4 +71,19 @@ describe("plugin settings page", () => {
     expect(app.requests[1].system).not.toContain("Lunch");
     expect(app.requests[1].system).toContain("Stored but not listed here: 1");
   });
+
+  it("links to OAuth whether or not the plugin is connected", async () => {
+    const client = { clientId: "id", clientSecret: "secret" };
+    await using app = await startApp({
+      settings: { "google-calendar": { ...client, accessToken: "token" }, ticktick: client },
+    });
+
+    const connected = await app.dashboard.view("google-calendar");
+    expect(connected).toContain('href="/oauth/google-calendar/authorize"');
+    expect(connected).toContain("Reconnect");
+
+    const disconnected = await app.dashboard.view("ticktick");
+    expect(disconnected).toContain('href="/oauth/ticktick/authorize"');
+    expect(disconnected).not.toContain("Reconnect");
+  });
 });

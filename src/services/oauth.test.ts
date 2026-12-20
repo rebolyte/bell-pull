@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 import { Hono } from "hono";
-import type { OAuth2Tokens } from "arctic";
+import { OAuth2RequestError, type OAuth2Tokens } from "arctic";
 import { createTestHarness, type TestHarness } from "../../tests/fixtures/container.ts";
 import type { HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
-import { registerOAuthRoutes } from "./oauth.ts";
+import { refreshPluginToken, registerOAuthRoutes } from "./oauth.ts";
 
 const NAME = "fake";
 
@@ -88,5 +88,54 @@ describe("OAuth routes", () => {
 
     expect(res.status).toBe(400);
     expect(await storedToken()).toBeUndefined();
+  });
+});
+
+describe("refreshPluginToken", () => {
+  const settings = { clientId: "id", clientSecret: "secret", calendarId: "primary" };
+  const stored = {
+    ...settings,
+    accessToken: "access-old",
+    refreshToken: "refresh-old",
+    tokenExpiresAt: "2026-01-01T00:00:00Z",
+  };
+
+  const failingOAuth = (error: Error, beforeFail = async () => {}): OAuthSetup => ({
+    ...fakeOAuth,
+    createClient: () => ({
+      ...fakeOAuth.createClient("", "", ""),
+      refreshAccessToken: async () => {
+        await beforeFail();
+        throw error;
+      },
+    }),
+  });
+
+  const invalidGrant = () => new OAuth2RequestError("invalid_grant", null, null, null);
+
+  const configAfterRefresh = async (h: TestHarness, oauth: OAuthSetup) => {
+    (await h.container.plugins.setConfig(NAME, stored))._unsafeUnwrap();
+    const result = await refreshPluginToken(NAME, oauth, h.container);
+    expect(result._unsafeUnwrapErr().message).toContain("Token refresh failed");
+    return (await h.container.plugins.getConfig(NAME))._unsafeUnwrap()?.config;
+  };
+
+  it("drops only the tokens when the provider rejects the refresh token", async () => {
+    await using h = await createTestHarness();
+    expect(await configAfterRefresh(h, failingOAuth(invalidGrant()))).toEqual(settings);
+  });
+
+  it("keeps tokens on other failures", async () => {
+    await using h = await createTestHarness();
+    expect(await configAfterRefresh(h, failingOAuth(new Error("network down")))).toEqual(stored);
+  });
+
+  it("keeps tokens from a reconnect that happened during the refresh", async () => {
+    await using h = await createTestHarness();
+    const reconnected = { ...stored, accessToken: "access-new", refreshToken: "refresh-new" };
+    const oauth = failingOAuth(invalidGrant(), async () => {
+      (await h.container.plugins.setConfig(NAME, reconnected))._unsafeUnwrap();
+    });
+    expect(await configAfterRefresh(h, oauth)).toEqual(reconnected);
   });
 });
