@@ -123,6 +123,22 @@ See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) a
 mise run deploy
 ```
 
+### Deploy from GitHub Actions
+
+Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH.
+
+One-time setup:
+
+1. Create a deploy key: `ssh-keygen -t ed25519 -f bellpull-deploy -N ""`. Append `bellpull-deploy.pub` to `~/.ssh/authorized_keys` on the VPS.
+2. Get the host key: `ssh-keyscan -p <port> <vps-ip>`.
+3. Add repo secrets (Settings -> Secrets and variables -> Actions):
+   - `VPS_SSH_KEY`: contents of `bellpull-deploy` (private key)
+   - `VPS_KNOWN_HOSTS`: output of step 2
+   - `VPS_IP`, `VPS_USER`, `VPS_COMPOSE_DIR`, and optionally `VPS_SSH_PORT` (defaults to 22)
+4. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
+5. If `main` is protected, allow GitHub Actions to bypass so the version bump commit can be pushed.
+6. If the DigitalOcean firewall restricts SSH by IP, GitHub runner IPs will be blocked. Open SSH (key-only auth) or use Tailscale.
+
 ## Inspiration
 
 https://www.geoffreylitt.com/2025/04/12/how-i-made-a-useful-ai-assistant-with-one-sqlite-table-and-a-handful-of-cron-jobs
