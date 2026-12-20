@@ -1,11 +1,12 @@
 import type * as z from "zod";
-import { err, ok, Result, ResultAsync } from "neverthrow";
+import { err, ok, okAsync, Result, ResultAsync } from "neverthrow";
 import { parsePluginConfigRow, type PluginConfigRow } from "./schema.ts";
 import { type AppError, appError, dbError } from "../../errors.ts";
 import { bindDeps } from "../../utils/bind-deps.ts";
 import type { Deps } from "../../types/index.ts";
+import type { SecretsCodec } from "../../services/secrets.ts";
 
-type PluginsDeps = Deps<"db" | "log">;
+type PluginsDeps = Deps<"db" | "log"> & { secrets: SecretsCodec };
 
 export type PluginConfig<T = unknown> = {
   id: number;
@@ -35,7 +36,7 @@ const validateConfig =
   };
 
 const getConfig =
-  ({ db }: PluginsDeps) =>
+  ({ db, secrets }: PluginsDeps) =>
   <T = unknown>(
     pluginName: string,
     schema?: z.ZodType<T>,
@@ -48,16 +49,20 @@ const getConfig =
         .executeTakeFirst(),
       dbError("Failed to fetch plugin config"),
     ).andThen((row) => {
-      if (!row) return ok(null);
+      if (!row) return okAsync(null);
       return parsePluginConfigRow(row)
-        .map((parsed) => ({
-          id: parsed.id,
-          pluginName: parsed.pluginName,
-          config: JSON.parse(parsed.config) as Record<string, unknown>,
-          enabled: parsed.enabled,
-          createdAt: parsed.createdAt,
-          lastModified: parsed.lastModified,
-        }))
+        .asyncAndThen((parsed) =>
+          secrets
+            .decryptConfig(JSON.parse(parsed.config) as Record<string, unknown>)
+            .map((config) => ({
+              id: parsed.id,
+              pluginName: parsed.pluginName,
+              config,
+              enabled: parsed.enabled,
+              createdAt: parsed.createdAt,
+              lastModified: parsed.lastModified,
+            })),
+        )
         .andThen(validateConfig(pluginName, schema));
     });
 
@@ -72,29 +77,33 @@ const requireConfig =
     );
 
 const setConfig =
-  ({ db, log }: PluginsDeps) =>
-  <T>(pluginName: string, config: T, enabled?: boolean): ResultAsync<void, AppError> => {
-    const configJson = JSON.stringify(config);
-    return ResultAsync.fromPromise(
-      db
-        .insertInto("pluginConfigs")
-        .values({
-          pluginName,
-          config: configJson,
-          enabled: enabled !== undefined ? (enabled ? 1 : 0) : 1,
-        })
-        .onConflict((oc) =>
-          oc.column("pluginName").doUpdateSet({
-            config: configJson,
-            ...(enabled !== undefined ? { enabled: enabled ? 1 : 0 } : {}),
-          }),
-        )
-        .execute(),
-      dbError("Failed to save plugin config"),
-    ).map(() => {
-      log.info`Saved config for plugin ${pluginName}`;
-    });
-  };
+  ({ db, log, secrets }: PluginsDeps) =>
+  <T>(pluginName: string, config: T, enabled?: boolean): ResultAsync<void, AppError> =>
+    secrets
+      .encryptConfig(config as Record<string, unknown>)
+      .map((sealed) => JSON.stringify(sealed))
+      .andThen((configJson) =>
+        ResultAsync.fromPromise(
+          db
+            .insertInto("pluginConfigs")
+            .values({
+              pluginName,
+              config: configJson,
+              enabled: enabled !== undefined ? (enabled ? 1 : 0) : 1,
+            })
+            .onConflict((oc) =>
+              oc.column("pluginName").doUpdateSet({
+                config: configJson,
+                ...(enabled !== undefined ? { enabled: enabled ? 1 : 0 } : {}),
+              }),
+            )
+            .execute(),
+          dbError("Failed to save plugin config"),
+        ),
+      )
+      .map(() => {
+        log.info`Saved config for plugin ${pluginName}`;
+      });
 
 const setEnabled =
   ({ db, log }: PluginsDeps) =>
@@ -119,12 +128,22 @@ const setEnabled =
     });
 
 const listConfigs =
-  ({ db }: PluginsDeps) =>
+  ({ db, secrets }: PluginsDeps) =>
   (): ResultAsync<PluginConfigRow[], AppError> =>
     ResultAsync.fromPromise(
       db.selectFrom("pluginConfigs").selectAll().execute(),
       dbError("Failed to list plugin configs"),
-    ).andThen((rows) => Result.combine(rows.map(parsePluginConfigRow)));
+    )
+      .andThen((rows) => Result.combine(rows.map(parsePluginConfigRow)))
+      .andThen((rows) =>
+        ResultAsync.combine(
+          rows.map((row) =>
+            secrets
+              .decryptConfig(JSON.parse(row.config) as Record<string, unknown>)
+              .map((config) => ({ ...row, config: JSON.stringify(config) })),
+          ),
+        ),
+      );
 
 const deleteConfig =
   ({ db, log }: PluginsDeps) =>

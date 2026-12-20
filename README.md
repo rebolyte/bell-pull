@@ -117,6 +117,10 @@ curl -X GET 'https://api.telegram.org/bot1234:xxx/setWebhook?url=https%3A%2F%2Fr
 
 See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) and [here](https://core.telegram.org/bots/api#setwebhook).
 
+### Secrets at rest
+
+Plugin secrets (API keys, OAuth tokens, client secrets) are stored AES-256-GCM encrypted in the DB using `SECRETS_KEY`. Generate one with `openssl rand -base64 32`, keep it outside the data dir and backups, and store a copy in a password manager; losing it loses stored secrets. Run `bun migrate.ts` (with `SECRETS_KEY` set) to encrypt existing plaintext values, then delete old backups or rotate tokens.
+
 ### Subsequent deploys:
 
 ```

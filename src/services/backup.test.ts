@@ -35,6 +35,7 @@ describe("migrate.ts", () => {
         TELEGRAM_BOT_TOKEN: "1:test",
         TELEGRAM_CHAT_ID: "1",
         TELEGRAM_WEBHOOK_SECRET: "test-secret",
+        SECRETS_KEY: Buffer.alloc(32, 1).toString("base64"),
         ANTHROPIC_API_KEY: "test",
       },
     }).exitCode;

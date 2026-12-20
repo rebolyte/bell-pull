@@ -11,6 +11,7 @@ export const testConfig: AppConfig = {
   TELEGRAM_BOT_TOKEN: "test-bot-token",
   TELEGRAM_CHAT_ID: "123456",
   TELEGRAM_WEBHOOK_SECRET: "test-webhook-secret",
+  SECRETS_KEY: Buffer.alloc(32, 1).toString("base64"),
   ANTHROPIC_API_KEY: "test-api-key",
   ANTHROPIC_MODEL: "claude-haiku-5-5",
   ANTHROPIC_MAX_TOKENS: 1024,
