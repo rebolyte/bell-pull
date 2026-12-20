@@ -56,11 +56,6 @@ describe("Weekly Retrospective", () => {
       expect(h.mockApi.sent).toEqual([
         { chatId: "test-chat-123", text: "*Week in Review*\nA solid week overall." },
       ]);
-
-      const memories = await h.container.db.selectFrom("memories").selectAll().execute();
-      const retro = memories.find((m) => m.text.startsWith("Weekly review:"));
-      expect(retro).toBeDefined();
-      expect(retro!.date).toBe("2024-06-15");
     } finally {
       await h.cleanup();
     }

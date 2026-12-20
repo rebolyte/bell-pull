@@ -79,17 +79,13 @@ export const sendWeeklyRetrospective = (
     .andThen((content) => {
       log.info`[${NAME}] Generated weekly retrospective`;
 
-      return memory
-        .createMemories([{ date: to, text: `Weekly review: ${content.slice(0, 200)}...` }])
-        .andThen(() =>
-          sendAndStoreMessage({
-            msgCtx: { api: bot.api, chatId: finalChatId },
-            content,
-            messagesDomain: messages,
-            config,
-            retry: container.telegram.retry,
-          }),
-        );
+      return sendAndStoreMessage({
+        msgCtx: { api: bot.api, chatId: finalChatId },
+        content,
+        messagesDomain: messages,
+        config,
+        retry: container.telegram.retry,
+      });
     });
 };
 
