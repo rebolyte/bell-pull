@@ -91,13 +91,11 @@ const OAuthSection = ({ plugin, oauthStatus, baseUrl }: OAuthSectionProps) => {
         </div>
       </div>
 
-      {!oauthStatus.connected && (
-        <div class="field-only">
-          <a href={`/oauth/${plugin.name}/authorize`} class="button" hx-boost="false">
-            Connect
-          </a>
-        </div>
-      )}
+      <div class="field-only">
+        <a href={`/oauth/${plugin.name}/authorize`} class="button" hx-boost="false">
+          {oauthStatus.connected ? "Reconnect" : "Connect"}
+        </a>
+      </div>
     </>
   );
 };

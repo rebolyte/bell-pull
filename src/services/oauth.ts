@@ -1,8 +1,9 @@
 import type { Handler } from "hono";
 import * as z from "zod";
-import { generateCodeVerifier, generateState } from "arctic";
+import { generateCodeVerifier, generateState, OAuth2RequestError } from "arctic";
 import { DateTime } from "luxon";
-import { errAsync, ResultAsync } from "neverthrow";
+import { errAsync, okAsync, ResultAsync } from "neverthrow";
+import * as R from "remeda";
 import type { Deps, HonoEnv, OAuthSetup, ServerApps } from "../types/index.ts";
 import { type AppError, appError } from "../errors.ts";
 
@@ -146,6 +147,25 @@ export type OAuthTokens = {
   tokenExpiresAt: string | null;
 };
 
+const isGrantRejected = (error: AppError): boolean =>
+  error.cause instanceof OAuth2RequestError && error.cause.code === "invalid_grant";
+
+const dropRejectedTokens = (
+  pluginName: string,
+  rejectedToken: string,
+  { plugins }: Deps<"plugins">,
+): ResultAsync<void, AppError> =>
+  plugins
+    .requireConfig<Record<string, unknown>>(pluginName)
+    .andThen(({ config }) =>
+      config.refreshToken === rejectedToken
+        ? plugins.setConfig(
+            pluginName,
+            R.omit(config, ["accessToken", "refreshToken", "tokenExpiresAt"]),
+          )
+        : okAsync(undefined),
+    );
+
 export const refreshPluginToken = (
   pluginName: string,
   oauth: OAuthSetup,
@@ -160,32 +180,41 @@ export const refreshPluginToken = (
     )
     .andThen((configRow) => {
       const config = configRow.config;
-      if (!config.refreshToken) {
+      const currentRefreshToken = config.refreshToken;
+      if (!currentRefreshToken) {
         return errAsync(appError("plugin", "[oauth] No refresh token available"));
       }
 
       const oauthClient = createClient(config.clientId, config.clientSecret, "");
 
-      return ResultAsync.fromPromise(oauthClient.refreshAccessToken(config.refreshToken), (e) =>
-        appError("plugin", `[oauth] Token refresh failed: ${e}`),
-      ).andThen((tokens) => {
-        let refreshToken = config.refreshToken;
-        try {
-          refreshToken = tokens.refreshToken();
-        } catch {
-          // TODO
-          // No new refresh token, keep existing one
-        }
+      return ResultAsync.fromPromise(oauthClient.refreshAccessToken(currentRefreshToken), (e) =>
+        appError("plugin", `[oauth] Token refresh failed: ${e}`, e),
+      )
+        .orElse((error) =>
+          isGrantRejected(error)
+            ? dropRejectedTokens(pluginName, currentRefreshToken, container).andThen(() =>
+                errAsync(error),
+              )
+            : errAsync(error),
+        )
+        .andThen((tokens) => {
+          let refreshToken = config.refreshToken;
+          try {
+            refreshToken = tokens.refreshToken();
+          } catch {
+            // TODO
+            // No new refresh token, keep existing one
+          }
 
-        const newTokens: OAuthTokens = {
-          accessToken: tokens.accessToken(),
-          refreshToken: refreshToken ?? null,
-          tokenExpiresAt: dateToISO(tokens.accessTokenExpiresAt()),
-        };
+          const newTokens: OAuthTokens = {
+            accessToken: tokens.accessToken(),
+            refreshToken: refreshToken ?? null,
+            tokenExpiresAt: dateToISO(tokens.accessTokenExpiresAt()),
+          };
 
-        return container.plugins
-          .setConfig(pluginName, { ...config, ...newTokens })
-          .map(() => newTokens);
-      });
+          return container.plugins
+            .setConfig(pluginName, { ...config, ...newTokens })
+            .map(() => newTokens);
+        });
     });
 };

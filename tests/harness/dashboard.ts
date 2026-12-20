@@ -23,6 +23,8 @@ export const makeDashboard = (admin: Hono<HonoEnv>) => {
   const page = (plugin: string) => `/dashboard/plugins/${plugin}`;
 
   return {
+    view: async (plugin: string) => (await admin.request(page(plugin))).text(),
+
     save: async (plugin: string, changes: FormChanges) => {
       const html = await (await admin.request(page(plugin))).text();
       const controls = applyChanges(await parseForm(html), changes);
