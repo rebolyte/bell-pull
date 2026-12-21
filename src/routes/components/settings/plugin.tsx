@@ -29,16 +29,19 @@ export const PluginSettings = ({
     <div class="flex-row">
       <h2>{plugin.displayName}</h2>
       {plugin.hasOAuth && (
-        <>
-          <span class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}>
-            {oauthStatus.connected ? "Connected" : "Not connected"}
-          </span>
-          <a href={`/oauth/${plugin.name}/authorize`} hx-boost="false">
-            {oauthStatus.connected ? "Reconnect" : "Connect"}
-          </a>
-        </>
+        <span class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}>
+          {oauthStatus.connected ? "Connected" : "Not connected"}
+        </span>
       )}
     </div>
+
+    {plugin.hasOAuth && (
+      <div class="oauth-link">
+        <a href={`/oauth/${plugin.name}/authorize`} hx-boost="false">
+          {oauthStatus.connected ? "Reconnect" : "Connect"}
+        </a>
+      </div>
+    )}
 
     <FlashMessage flash={flash} message={flashMessage} />
 
