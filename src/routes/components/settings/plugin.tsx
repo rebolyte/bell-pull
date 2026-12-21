@@ -26,21 +26,22 @@ export const PluginSettings = ({
   customUI,
 }: PluginSettingsProps) => (
   <div class="settings-screen">
-    <div class="flex-row">
-      <h2>{plugin.displayName}</h2>
-      {plugin.hasOAuth && (
+    <h2>{plugin.displayName}</h2>
+    {plugin.hasOAuth && (
+      <div class="flex-row">
         <span class={`badge ${oauthStatus.connected ? "badge-success" : "badge-warning"}`}>
           {oauthStatus.connected ? "Connected" : "Not connected"}
         </span>
-      )}
-    </div>
+        <a href={`/oauth/${plugin.name}/authorize`} hx-boost="false">
+          {oauthStatus.connected ? "Reconnect" : "Connect"}
+        </a>
+      </div>
+    )}
 
     <FlashMessage flash={flash} message={flashMessage} />
 
     <form method="post" action={`/dashboard/plugins/${plugin.name}/config`} class="settings-form">
-      {plugin.hasOAuth && (
-        <OAuthSection plugin={plugin} oauthStatus={oauthStatus} baseUrl={baseUrl} />
-      )}
+      {plugin.hasOAuth && <CallbackUrlRow plugin={plugin} baseUrl={baseUrl} />}
 
       {plugin.fields
         .filter((f) => f.type !== "cron" && f.type !== "hidden" && f.type !== "textarea")
@@ -65,38 +66,29 @@ export const PluginSettings = ({
   </div>
 );
 
-type OAuthSectionProps = {
+type CallbackUrlRowProps = {
   plugin: PluginInfo;
-  oauthStatus: OAuthStatus;
   baseUrl: string;
 };
 
-const OAuthSection = ({ plugin, oauthStatus, baseUrl }: OAuthSectionProps) => {
+const CallbackUrlRow = ({ plugin, baseUrl }: CallbackUrlRowProps) => {
   const callbackUrl = `${baseUrl}/oauth/${plugin.name}/callback`;
   const inputId = `callback-url-${plugin.name}`;
 
   return (
-    <>
-      <div class="form-row">
-        <label>Callback URL</label>
-        <div class="field">
-          <input type="text" readonly value={callbackUrl} id={inputId} />
-          <button
-            type="button"
-            class="toggle-btn"
-            onclick={`navigator.clipboard.writeText(document.getElementById('${inputId}').value)`}
-          >
-            Copy
-          </button>
-        </div>
+    <div class="form-row">
+      <label>Callback URL</label>
+      <div class="field">
+        <input type="text" readonly value={callbackUrl} id={inputId} />
+        <button
+          type="button"
+          class="toggle-btn"
+          onclick={`navigator.clipboard.writeText(document.getElementById('${inputId}').value)`}
+        >
+          Copy
+        </button>
       </div>
-
-      <div class="field-only">
-        <a href={`/oauth/${plugin.name}/authorize`} class="button" hx-boost="false">
-          {oauthStatus.connected ? "Reconnect" : "Connect"}
-        </a>
-      </div>
-    </>
+    </div>
   );
 };
 
