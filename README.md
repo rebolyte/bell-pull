@@ -193,7 +193,7 @@ One-time setup:
 
 5. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
 6. If `main` is protected, allow GitHub Actions to bypass so the version bump commit can be pushed.
-7. Confirm `ssh -p <port> <user>@<tailscale-ip>` works and a `Deploy` run succeeds, then close public SSH: create a DigitalOcean cloud firewall (Networking -> Firewalls) with inbound HTTP/HTTPS only, default outbound, and apply it to the droplet. Applying it to the droplet covers its reserved IP too. Leave `sshd` running. Check that `nc -z -G 5 <public-ip> 22` times out and SSH over the tailnet still works.
+7. Confirm `ssh -p <port> <user>@<tailscale-ip>` works and a `Deploy` run succeeds, then close public SSH: create a DigitalOcean cloud firewall (Networking -> Firewalls) with inbound HTTP/HTTPS only, default outbound, and apply it to the droplet. Applying it to the droplet covers its reserved IP too. Leave `sshd` running. Check that `ssh -o ConnectTimeout=6 <user>@<public-ip> true` fails with "Connection timed out" and SSH over the tailnet still works. Don't use `nc -z` for this: VPNs or network extensions on your machine can accept the TCP connection locally and report success.
 
 Break-glass if Tailscale is down: add an inbound SSH rule to that firewall allowing only your current IP, SSH in via the public IP, fix, remove the rule. The web Droplet Console connects over public SSH too, so it won't work while the firewall blocks SSH.
 
