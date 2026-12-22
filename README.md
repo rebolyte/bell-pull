@@ -131,15 +131,7 @@ The runner joins the tailnet as an ephemeral `tag:ci` node and SSHes to the VPS 
 
 One-time setup:
 
-1. On the VPS, install Tailscale and join as a tagged node (tagged nodes don't expire):
-
-   ```bash
-   curl -fsSL https://tailscale.com/install.sh | sh
-   sudo tailscale up --advertise-tags=tag:server
-   sudo tailscale set --auto-update
-   ```
-
-2. In the Tailscale access controls, add:
+1. In Tailscale Access controls, define the tags and replace the default allow-all grant (JSON editor, or Policies in the visual editor):
 
    ```json
    "tagOwners": {
@@ -147,27 +139,65 @@ One-time setup:
      "tag:ci": ["autogroup:admin"]
    },
    "grants": [
-     { "src": ["tag:ci"], "dst": ["tag:server"], "ip": ["22"] },
-     { "src": ["autogroup:member"], "dst": ["tag:server"], "ip": ["*"] }
+     { "src": ["autogroup:member"], "dst": ["*"], "ip": ["*"] },
+     { "src": ["tag:ci"], "dst": ["tag:server"], "ip": ["22"] }
    ]
    ```
 
-3. Create a Tailscale OAuth client (Settings -> OAuth clients) with `auth_keys` write scope and tag `tag:ci`.
-4. Create a deploy key: `ssh-keygen -t ed25519 -f bellpull-deploy -N ""`. Append `bellpull-deploy.pub` to `~/.ssh/authorized_keys` on the VPS.
-5. Get the host key over the tailnet: `ssh-keyscan -p <port> <tailscale-ip>`.
-6. Add repo secrets (Settings -> Secrets and variables -> Actions):
-   - `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET`: from step 3
-   - `VPS_SSH_KEY`: contents of `bellpull-deploy` (private key)
-   - `VPS_TS_KNOWN_HOSTS`: output of step 5
-   - `VPS_TS_IP`: the VPS Tailscale IP (100.x) or MagicDNS name
-   - `VPS_USER`, `VPS_COMPOSE_DIR`, and optionally `VPS_SSH_PORT` (defaults to 22)
-7. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
-8. If `main` is protected, allow GitHub Actions to bypass so the version bump commit can be pushed.
-9. Confirm `ssh <user>@<tailscale-ip>` works, then remove the inbound port 22 rule from the DigitalOcean cloud firewall (keep 80/443). Leave `sshd` running.
+   `22` is the port sshd listens on over the tailnet. Tagged nodes can't start connections unless a grant allows it.
+
+2. On the VPS, install Tailscale and join as a tagged node (tagged nodes don't expire):
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --advertise-tags=tag:server
+   sudo tailscale set --auto-update
+   ```
+
+   If the VPS is already on the tailnet, tag it from Machines -> `...` -> Edit ACL tags instead. Confirm `docker ps` works for the deploy user without sudo.
+
+3. Create a Tailscale OAuth client (Settings -> Trust credentials -> OAuth client) with Keys -> Auth Keys write scope and tag `tag:ci`. Copy the secret right away, it's shown once. Don't use a plain auth key: they expire within 90 days.
+
+4. From the repo root, create a deploy key and set the repo secrets (needs `gh` auth and tailnet access):
+
+   ```bash
+   VPS=100.x.y.z         # VPS Tailscale IP or MagicDNS name
+   VPS_USER=root         # user that runs docker compose on the VPS
+   VPS_PORT=22           # sshd port over the tailnet
+   COMPOSE_DIR=/opt/bell-pull  # dir containing docker-compose.yml
+
+   # dedicated key, outside the repo, no passphrase so CI can use it
+   ssh-keygen -t ed25519 -f ~/.ssh/bellpull-deploy -N "" -C bellpull-deploy
+   # authorize it on the VPS; -f because ssh-copy-id's "already installed"
+   # check passes if any other key of yours logs in
+   ssh-copy-id -f -i ~/.ssh/bellpull-deploy.pub -p "$VPS_PORT" "$VPS_USER@$VPS"
+   # verify with only the deploy key (-F /dev/null skips ~/.ssh/config, which
+   # may add other IdentityFiles); docker must work without sudo
+   ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityAgent=none \
+     -i ~/.ssh/bellpull-deploy -p "$VPS_PORT" "$VPS_USER@$VPS" 'echo ok; docker ps -q | wc -l'
+
+   # OAuth client from step 3 (prompts for each value)
+   gh secret set TS_OAUTH_CLIENT_ID
+   gh secret set TS_OAUTH_SECRET
+
+   gh secret set VPS_SSH_KEY < ~/.ssh/bellpull-deploy
+   # pin the host key; must use the same address as VPS_TS_IP
+   ssh-keyscan -p "$VPS_PORT" "$VPS" | gh secret set VPS_TS_KNOWN_HOSTS
+   gh secret set VPS_TS_IP --body "$VPS"
+   gh secret set VPS_USER --body "$VPS_USER"
+   gh secret set VPS_SSH_PORT --body "$VPS_PORT"
+   gh secret set VPS_COMPOSE_DIR --body "$COMPOSE_DIR"
+   ```
+
+   Put the same VPS values in your local `.env` for `scripts/deploy.sh`.
+
+5. Grant the repo write access to the GHCR package: package page -> Package settings -> Manage Actions access -> add `bell-pull` with Write role.
+6. If `main` is protected, allow GitHub Actions to bypass so the version bump commit can be pushed.
+7. Confirm `ssh -p <port> <user>@<tailscale-ip>` works and a `Deploy` run succeeds, then remove the public inbound SSH rule from the DigitalOcean cloud firewall (keep 80/443). Leave `sshd` running.
 
 Break-glass if Tailscale is down:
 
-1. Add a DigitalOcean cloud firewall rule allowing port 22 from your current IP only, SSH in via the public IP, fix, remove the rule.
+1. Add a DigitalOcean cloud firewall rule allowing your public SSH port from your current IP only, SSH in via the public IP, fix, remove the rule.
 2. Use the Recovery Console (droplet -> Access). Needs a root password, so set one ahead of time (`sudo passwd root`).
 
 ## Inspiration
