@@ -58,8 +58,8 @@ docker login ghcr.io -u $YOUR_USERNAME
 
 1. Install Docker
 2. `docker login ghcr.io -u $YOUR_USERNAME` (interactively paste in GH token)
-3. `mkdir ~/bell-pull-data ~/bell-pull-env`
-4. Create `~/bell-pull-env/.env` with config/auth, `DATABASE_PATH=/app/data/bell-pull.db`, `TELEGRAM_WEBHOOK_SECRET` and `SECRETS_KEY`. Keep it out of the data dir so the key doesn't land in DB backups.
+3. `mkdir -p ~/bell-pull/data`
+4. Create `~/bell-pull/.env` with config/auth, `DATABASE_PATH=/app/data/bell-pull.db`, `TELEGRAM_WEBHOOK_SECRET` and `SECRETS_KEY`. Keep it out of the data dir so the key doesn't land in DB backups.
 5. Install [Tailscale](https://tailscale.com/) and put `TAILSCALE_IP`, `DOMAINNAME`, `ACME_EMAIL` and `BASIC_AUTH` (from `htpasswd -nB user`) in `/etc/environment`
 6. `docker network create traefik_proxy`
 7. Install Traefik and add bellpull to your docker-compose.yml. Public port 8000 is served over HTTPS; admin port 8001 is reachable only over Tailscale, behind basic auth:
@@ -122,9 +122,9 @@ services:
       - traefik.http.middlewares.bellpull-admin-auth.basicauth.users=${BASIC_AUTH}
       - traefik.http.services.bellpull-admin-svc.loadbalancer.server.port=8001
     env_file:
-      - ~/bell-pull-env/.env
+      - ${HOME}/bell-pull/.env
     volumes:
-      - ~/bell-pull-data:/app/data
+      - ${HOME}/bell-pull/data:/app/data
     networks:
       - bellpull # shared only with traefik, so other containers can't reach 8000/8001
 
@@ -140,7 +140,7 @@ networks:
 Notes:
 
 - Restrict port 8084 to your own devices with [Tailscale ACLs](https://tailscale.com/kb/1018/acls).
-- Avoid mounting `~/bell-pull-env` into any other container (DB viewers, etc.).
+- Avoid mounting `~/bell-pull/.env` into any other container (DB viewers, etc.).
 
 ### Telegram setup
 

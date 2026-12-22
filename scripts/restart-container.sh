@@ -5,8 +5,8 @@ set -euo pipefail
 
 COMPOSE_DIR="${COMPOSE_DIR:-.}"
 SERVICE_NAME="${SERVICE_NAME:-bellpull}"
-DATA_DIR=~/bell-pull-data
-ENV_FILE="${ENV_FILE:-$HOME/bell-pull-env/.env}"
+DATA_DIR="$HOME/bell-pull/data"
+ENV_FILE="${ENV_FILE:-$HOME/bell-pull/.env}"
 
 mkdir -p "$DATA_DIR"
 
