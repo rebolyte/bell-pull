@@ -158,6 +158,30 @@ See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) a
 mise run deploy
 ```
 
+### Rollback
+
+SSH to the VPS over Tailscale and run these commands from the directory containing `docker-compose.yml` (`VPS_COMPOSE_DIR`). Choose a previously deployed version from GitHub Releases; image tags omit the leading `v` (for example, release `v2026.06.1` uses `2026.06.1`).
+
+```bash
+export BELLPULL_TAG=2026.06.1 # replace with the known-good version
+docker compose pull bellpull
+docker compose up -d bellpull
+docker compose ps bellpull
+docker compose logs --tail=100 bellpull
+```
+
+Confirm the running image and public health endpoint:
+
+```bash
+docker inspect --format '{{.Config.Image}}' bellpull
+PUBLIC_URL=$(docker exec bellpull printenv PUBLIC_URL)
+curl --fail "${PUBLIC_URL%/}/health"
+```
+
+To keep the rollback pinned across SSH sessions and deploys, set `BELLPULL_TAG` in the `.env` beside `docker-compose.yml`. The service's `env_file` (`~/bell-pull/.env`) supplies container settings; it only controls Compose image interpolation if it is also the Compose project's `.env`. An exported shell value overrides the Compose `.env` value.
+
+To return to `latest`, remove the persistent pin, run `unset BELLPULL_TAG`, then repeat the pull and up commands. Rollback changes the image only; it does not restore the database. Check compatibility with any migrations applied since the selected version before rolling back.
+
 ### Deploy from GitHub Actions
 
 Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH and runs the post-deploy check.
