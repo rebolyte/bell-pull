@@ -33,6 +33,8 @@ lint = "bunx oxlint ."
 migrate = "bun migrate.ts"
 docker_build = "docker build -t bell-pull:local ."
 docker_run = "docker run --rm -p 8000:8000 -p 127.0.0.1:8001:8001 -v $(pwd)/data:/app/data --env-file .env -e DATABASE_PATH=/app/data/bell-pull.db -e APP_ENV=prod bell-pull:local"
+set_webhook = "bun scripts/set-webhook.ts"
+check = "bun scripts/check.ts"
 deploy = "bash ./scripts/deploy.sh"
 
 [tools]

@@ -142,10 +142,12 @@ networks:
 
 ### Telegram setup
 
-Once you have your domain set up, set your Telegram bot's webhook callback with a GET request to `https://api.telegram.org/bot<token>/setWebhook?url=<url>&secret_token=<secret>` where `url` is `$YOUR_FQDN/webhook/telegram` and `secret` is your `TELEGRAM_WEBHOOK_SECRET` (generate with `openssl rand -hex 32`). Requests without the matching `X-Telegram-Bot-Api-Secret-Token` header are rejected. Example:
+Once your domain is set up, set the webhook with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (`openssl rand -hex 32`) and `PUBLIC_URL` in the environment. Requests without the matching secret header are rejected.
 
 ```bash
-curl -X GET 'https://api.telegram.org/bot1234:xxx/setWebhook?url=https%3A%2F%2Frando.trycloudflare.com%2Fwebhook%2Ftelegram&secret_token=YOUR_SECRET'
+mise run set_webhook                             # local, reads .env
+mise run set_webhook -- --dry-run                # preview without changing Telegram
+docker exec bellpull bun scripts/set-webhook.ts   # VPS
 ```
 
 See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) and [here](https://core.telegram.org/bots/api#setwebhook).
@@ -158,7 +160,7 @@ mise run deploy
 
 ### Deploy from GitHub Actions
 
-Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH.
+Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH and runs the post-deploy check.
 
 The runner joins the tailnet as an ephemeral `tag:ci` node and SSHes to the VPS over Tailscale, so public SSH stays closed.
 

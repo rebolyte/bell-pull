@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "tests", "migrations", "migrate.ts"]
+  "include": ["src", "tests", "migrations", "migrate.ts", "scripts/*.ts"]
 }

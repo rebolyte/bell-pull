@@ -21,3 +21,16 @@ docker compose pull "$SERVICE_NAME"
 docker compose up -d "$SERVICE_NAME"
 
 echo "Container started"
+
+if [[ "${1:-}" == --check ]]; then
+    echo "Running post-deploy check..."
+    for attempt in 1 2 3 4 5; do
+        sleep 3
+        if docker compose exec -T "$SERVICE_NAME" bun scripts/check.ts; then
+            exit 0
+        fi
+        echo "Check attempt $attempt/5 failed"
+    done
+    echo "Error: post-deploy check failed; $SERVICE_NAME is still deployed" >&2
+    exit 1
+fi
