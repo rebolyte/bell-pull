@@ -9,6 +9,12 @@ export type LLMMessageParam = Anthropic.MessageParam;
 
 export type LLMEffort = "low" | "medium" | "high";
 
+export type LLMTextRequest = {
+  messages: LLMMessageParam[];
+  systemPrompt?: string;
+  effort?: LLMEffort;
+};
+
 type LlmDeps = {
   config: AppConfig;
   anthropic: Anthropic;
@@ -172,11 +178,7 @@ export const NO_RESPONSE_MESSAGE =
 
 const generateText =
   ({ generate, log }: { generate: Generate; log: Logger }) =>
-  (params: {
-    messages: LLMMessageParam[];
-    systemPrompt?: string;
-    effort?: LLMEffort;
-  }): ResultAsync<string, AppError> =>
+  (params: LLMTextRequest): ResultAsync<string, AppError> =>
     generate(params).map((reply) => {
       if (reply.stopReason === "refusal") {
         return REFUSAL_MESSAGE;

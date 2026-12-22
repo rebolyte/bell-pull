@@ -4,6 +4,7 @@ import { errAsync, ResultAsync } from "neverthrow";
 import type { Bot } from "grammy";
 import type { Deps, Plugin } from "../../types/index.ts";
 import { type AppError, appError } from "../../errors.ts";
+import type { LLMTextRequest } from "../../services/llm.ts";
 import { cron, textarea } from "../../services/config-schema.ts";
 import { sendAndStoreMessage } from "../telegram/lib.ts";
 import { configSchema as telegramConfigSchema, resolvePrompts } from "../telegram/schema.ts";
@@ -70,18 +71,21 @@ export const sendWeeklyRetrospective = (
         transcript,
       );
 
-      return llm.generateText({
+      const llmRequest: LLMTextRequest = {
         messages: [{ role: "user", content: retroPrompt }],
         systemPrompt: backstory,
         effort: "medium",
-      });
+      };
+
+      return llm.generateText(llmRequest).map((content) => ({ content, llmRequest }));
     })
-    .andThen((content) => {
+    .andThen(({ content, llmRequest }) => {
       log.info`[${NAME}] Generated weekly retrospective`;
 
       return sendAndStoreMessage({
         msgCtx: { api: bot.api, chatId: finalChatId },
         content,
+        llmRequest,
         messagesDomain: messages,
         config,
         retry: container.telegram.retry,
