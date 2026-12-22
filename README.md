@@ -61,11 +61,11 @@ docker login ghcr.io -u $YOUR_USERNAME
 3. `mkdir -p ~/bell-pull/data`
 4. Create `~/bell-pull/.env` with config/auth, `DATABASE_PATH=/app/data/bell-pull.db`, `TELEGRAM_WEBHOOK_SECRET` and `SECRETS_KEY`. Keep it out of the data dir so the key doesn't land in DB backups.
 
-   Plugin secrets (API keys, OAuth tokens, client secrets) are stored AES-256-GCM encrypted in the DB using `SECRETS_KEY`. Generate one with `openssl rand -base64 32`, keep it outside the data dir and backups, and store a copy in a password manager; losing it loses stored secrets. Run `bun migrate.ts` (with `SECRETS_KEY` set) to encrypt existing plaintext values, then delete old backups or rotate tokens.
+   Plugin secrets (API keys, OAuth tokens) stored encrypted in the DB using `SECRETS_KEY`. Generate one with `openssl rand -base64 32`, keep it outside the data dir and backups, and store a copy in a password manager.
 
 5. Install [Tailscale](https://tailscale.com/) and put `TAILSCALE_IP`, `DOMAINNAME`, `ACME_EMAIL` and `BASIC_AUTH` (from `htpasswd -nB user`) in `/etc/environment`
 6. `docker network create traefik_proxy`
-7. Install Traefik and add bellpull to your docker-compose.yml. Public port 8000 is served over HTTPS; admin port 8001 is reachable only over Tailscale, behind basic auth:
+7. Install Traefik and add bellpull to your docker-compose.yml. Public port 8000 is served over HTTPS; admin port 8001 is reachable only over Tailscale:
 
 <details>
 <summary>docker-compose.yml</summary>
@@ -139,11 +139,6 @@ networks:
 ```
 
 </details>
-
-Notes:
-
-- Restrict port 8084 to your own devices with [Tailscale ACLs](https://tailscale.com/kb/1018/acls).
-- Avoid mounting `~/bell-pull/.env` into any other container (DB viewers, etc.).
 
 ### Telegram setup
 
