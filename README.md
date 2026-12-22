@@ -59,9 +59,9 @@ docker login ghcr.io -u $YOUR_USERNAME
 1. Install Docker
 2. `docker login ghcr.io -u $YOUR_USERNAME` (interactively paste in GH token)
 3. `mkdir -p ~/bell-pull/data`
-4. Create `~/bell-pull/.env` with config/auth, `DATABASE_PATH=/app/data/bell-pull.db`, `TELEGRAM_WEBHOOK_SECRET` and `SECRETS_KEY`. Keep it out of the data dir so the key doesn't land in DB backups.
-
-   Plugin secrets (API keys, OAuth tokens) stored encrypted in the DB using `SECRETS_KEY`. Generate one with `openssl rand -base64 32`, keep it outside the data dir and backups, and store a copy in a password manager.
+4. Create `~/bell-pull/.env` with config/auth and `DATABASE_PATH=/app/data/bell-pull.db`. Keep the file outside the data directory and backups.
+   - `TELEGRAM_WEBHOOK_SECRET` uses `openssl rand -hex 32`. Telegram accepts only letters, digits, underscores, and hyphens, so standard Base64 output can fail.
+   - `SECRETS_KEY` uses `openssl rand -base64 32`. It encrypts plugin secrets in the DB. Store a copy in a password manager.
 
 5. Install [Tailscale](https://tailscale.com/) and put `TAILSCALE_IP`, `DOMAINNAME`, `ACME_EMAIL` and `BASIC_AUTH` (from `htpasswd -nB user`) in `/etc/environment`
 6. `docker network create traefik_proxy`
