@@ -160,7 +160,7 @@ mise run deploy
 
 ### Deploy from GitHub Actions
 
-Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH.
+Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH and runs the post-deploy check.
 
 The runner joins the tailnet as an ephemeral `tag:ci` node and SSHes to the VPS over Tailscale, so public SSH stays closed.
 
