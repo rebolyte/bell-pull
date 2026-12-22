@@ -6,6 +6,32 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 IMAGE_BASE="ghcr.io/rebolyte/bell-pull"
 
+deploy_to_vps() {
+    local compose_dir public_url attempt
+    local -a ssh_cmd=(ssh -p "${VPS_SSH_PORT:-22}" "$VPS_USER@$VPS_TS_IP")
+    printf -v compose_dir '%q' "$VPS_COMPOSE_DIR"
+
+    "${ssh_cmd[@]}" "COMPOSE_DIR=$compose_dir bash -s" < "$SCRIPT_DIR/restart-container.sh"
+
+    echo "Running post-deploy checks..."
+    for attempt in 1 2 3 4 5; do
+        sleep 3
+        if public_url=$("${ssh_cmd[@]}" "docker exec bellpull sh -c 'bun scripts/check.ts --telegram-only >&2 && printenv PUBLIC_URL'") &&
+            PUBLIC_URL="$public_url" bun "$SCRIPT_DIR/check-http.ts"; then
+            return 0
+        fi
+        echo "Check attempt $attempt/5 failed"
+    done
+
+    echo "Error: post-deploy check failed; Bell Pull is still deployed" >&2
+    return 1
+}
+
+if [[ "${1:-}" == --vps-only ]]; then
+    deploy_to_vps
+    exit 0
+fi
+
 # Source .env for VPS credentials
 if [[ ! -f "$PROJECT_ROOT/.env" ]]; then
     echo "Error: .env file not found"
@@ -84,7 +110,6 @@ trap - ERR
 gh release create "$TAG" --title "Release $TAG" --generate-notes
 
 # Deploy to VPS
-VPS_SSH_PORT="${VPS_SSH_PORT:-22}" VPS_USER="$VPS_USER" VPS_TS_IP="$VPS_TS_IP" \
-    VPS_COMPOSE_DIR="$VPS_COMPOSE_DIR" bash "$SCRIPT_DIR/deploy-to-vps.sh"
+deploy_to_vps
 
 echo "Deployed $TAG!"

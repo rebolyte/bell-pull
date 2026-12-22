@@ -22,9 +22,6 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - name: Install check dependencies
-        run: bun install --frozen-lockfile --production --ignore-scripts
-
       - name: Bump calver
         id: version
         run: |
@@ -89,4 +86,4 @@ jobs:
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          bash scripts/deploy-to-vps.sh
+          bash scripts/deploy.sh --vps-only

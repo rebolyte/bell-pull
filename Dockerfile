@@ -11,7 +11,7 @@ COPY --from=install /app/node_modules node_modules
 COPY package.json tsconfig.json migrate.ts ./
 COPY src ./src
 COPY migrations ./migrations
-COPY scripts/set-webhook.ts scripts/check.ts ./scripts/
+COPY scripts/set-webhook.ts scripts/check.ts scripts/check-http.ts ./scripts/
 
 EXPOSE 8000 8001
 

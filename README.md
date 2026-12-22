@@ -162,7 +162,7 @@ mise run deploy
 
 Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH and runs the post-deploy check.
 
-The runner checks the public URL from outside the VPS. To repeat that check from your machine, set `PUBLIC_URL` to the deployment URL and run `mise run check -- --http-only`. Check Telegram registration on the VPS with `docker exec bellpull bun scripts/check.ts --telegram-only`.
+The runner checks the public URL from outside the VPS. To repeat that check from your machine, set `PUBLIC_URL` to the deployment URL and run `mise exec -- bun scripts/check-http.ts`. Check Telegram registration on the VPS with `docker exec bellpull bun scripts/check.ts --telegram-only`.
 
 The runner joins the tailnet as an ephemeral `tag:ci` node and SSHes to the VPS over Tailscale, so public SSH stays closed.
 
