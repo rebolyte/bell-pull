@@ -83,7 +83,18 @@ const CallbackUrlRow = ({ plugin, baseUrl }: CallbackUrlRowProps) => {
         <button
           type="button"
           class="toggle-btn"
-          onclick={`navigator.clipboard.writeText(document.getElementById('${inputId}').value)`}
+          onclick={`
+            const input = document.getElementById('${inputId}');
+            const fallbackCopy = () => {
+              input.select();
+              document.execCommand('copy');
+            };
+            if (navigator.clipboard?.writeText) {
+              navigator.clipboard.writeText(input.value).catch(fallbackCopy);
+            } else {
+              fallbackCopy();
+            }
+          `}
         >
           Copy
         </button>
