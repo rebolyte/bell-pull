@@ -145,7 +145,8 @@ networks:
 Once your domain is set up, set the webhook with `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (`openssl rand -hex 32`) and `PUBLIC_URL` in the environment. Requests without the matching secret header are rejected.
 
 ```bash
-mise run set_webhook                              # local, reads .env; add --dry-run to preview
+mise run set_webhook                             # local, reads .env
+mise run set_webhook -- --dry-run                # preview without changing Telegram
 docker exec bellpull bun scripts/set-webhook.ts   # VPS
 ```
 

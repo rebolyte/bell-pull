@@ -89,7 +89,7 @@ ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_TS_IP} "COMPOSE_DIR=${VPS_COMPOSE_D
 echo "Running post-deploy check..."
 for attempt in 1 2 3 4 5; do
     sleep 3
-    ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_IP} "docker exec bellpull bun scripts/check.ts" && break
+    ssh -p "${VPS_SSH_PORT:-22}" "${VPS_USER}@${VPS_TS_IP}" "docker exec bellpull bun scripts/check.ts" && break
     [[ $attempt -eq 5 ]] && { echo "Error: post-deploy check failed; $TAG is deployed (no rollback)"; exit 1; }
 done
 
