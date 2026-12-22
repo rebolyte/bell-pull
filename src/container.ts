@@ -6,6 +6,7 @@ import { makePluginsDomain } from "./domains/plugins/index.ts";
 import { makeCronLogDomain } from "./domains/cron-log/index.ts";
 import { createDatabase } from "./services/database.ts";
 import { makeLogger } from "./services/logger.ts";
+import { collectSecretKeys, makeSecretsCodec } from "./services/secrets.ts";
 import { createConfig } from "./services/config.ts";
 import { makeLlmService } from "./services/llm.ts";
 import { plugins as catalog } from "./plugins/registry.ts";
@@ -21,7 +22,11 @@ export const bootstrap = (svcs: Services): Container => {
   const { config, db, log } = svcs;
 
   // order matters here if domains reference each other
-  const plugins = makePluginsDomain({ db, log });
+  const secrets = makeSecretsCodec(
+    config.SECRETS_KEY,
+    collectSecretKeys(catalog.map((plugin) => plugin.configSchema)),
+  );
+  const plugins = makePluginsDomain({ db, log, secrets });
   const messages = makeMessagesDomain({ config, db, log });
   const memory = makeMemoryDomain({ config, db, log });
   const metrics = makeMetricsDomain({ db, log });

@@ -116,7 +116,7 @@ export const registerOAuthRoutes = (
 
       const saveResult = await container.plugins.setConfig(pluginName, updatedConfig);
       if (saveResult.isErr()) {
-        container.log.error`Failed to save OAuth tokens: ${saveResult.error}`;
+        container.log.error`Failed to save OAuth tokens: ${saveResult.error.message}`;
         return c.text("Failed to save tokens", 500);
       }
 
