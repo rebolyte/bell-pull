@@ -158,7 +158,9 @@ See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) a
 mise run deploy
 ```
 
-Deploy then runs `scripts/check.ts` in the container: health, webhook registration, webhook/ingest auth, and admin not publicly reachable. Run it yourself with `mise run check` or `docker exec bellpull bun scripts/check.ts`.
+Deploy then runs `scripts/check.ts` in the container: health, webhook registration, webhook/ingest auth, and admin not publicly reachable. Run the same checks against `PUBLIC_URL` with `mise run check` or `docker exec bellpull bun scripts/check.ts`.
+
+With `mise run dev` running, use `mise run check -- --local` to check health and dashboard routing on `PUBLIC_PORT` and `ADMIN_PORT`. This mode only uses loopback HTTP.
 
 ### Deploy from GitHub Actions
 

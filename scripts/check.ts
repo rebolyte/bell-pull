@@ -4,6 +4,7 @@ import { Env, redact, telegram, webhookUrl } from "./set-webhook.ts";
 
 type Status = number | null;
 type HttpCheck = { name: string; url: string; init?: RequestInit; pass: (s: Status) => boolean };
+type CheckResult = { name: string; pass: boolean; detail: string };
 type WebhookInfo = {
   url: string;
   pending_update_count: number;
@@ -13,8 +14,13 @@ type WebhookInfo = {
 
 const post: RequestInit = { method: "POST", body: "{}" };
 
-export const httpChecks = (base: string, adminPorts: string[]): HttpCheck[] => [
+const publicChecks = (base: string): HttpCheck[] => [
   { name: "health", url: `${base}/health`, pass: (s) => s === 200 },
+  { name: "dashboard-not-public", url: `${base}/dashboard`, pass: (s) => s === 404 },
+];
+
+export const httpChecks = (base: string, adminPorts: string[]): HttpCheck[] => [
+  ...publicChecks(base),
   { name: "webhook-auth", url: webhookUrl(base), init: post, pass: (s) => s === 401 },
   {
     name: "ingest-auth",
@@ -22,7 +28,6 @@ export const httpChecks = (base: string, adminPorts: string[]): HttpCheck[] => [
     init: post,
     pass: (s) => s === 401 || s === 404,
   },
-  { name: "dashboard-not-public", url: `${base}/dashboard`, pass: (s) => s === 404 },
   ...adminPorts.map((port) => ({
     name: `admin-port-${port}-closed`,
     url: `http://${new URL(base).hostname}:${port}/dashboard`,
@@ -46,7 +51,29 @@ const status = ({ url, init }: HttpCheck) =>
     .map((res) => res.status as Status)
     .unwrapOr(null);
 
-if (import.meta.main) {
+const runHttpCheck = async (check: HttpCheck): Promise<CheckResult> => {
+  const s = await status(check);
+  return { name: check.name, pass: check.pass(s), detail: `got ${s ?? "no response"}` };
+};
+
+const report = (results: CheckResult[], secrets: string[] = []) => {
+  const lines = results.map((r) => (r.pass ? `PASS ${r.name}` : `FAIL ${r.name}: ${r.detail}`));
+  console.log(redact(lines.join("\n"), secrets));
+  process.exitCode = results.every((r) => r.pass) ? 0 : 1;
+};
+
+const checkLocal = async () => {
+  const publicUrl = `http://127.0.0.1:${Number(process.env.PUBLIC_PORT || 8000)}`;
+  const adminUrl = `http://127.0.0.1:${Number(process.env.ADMIN_PORT || 8001)}`;
+  const checks: HttpCheck[] = [
+    ...publicChecks(publicUrl),
+    { name: "admin-health", url: `${adminUrl}/health`, pass: (s) => s === 200 },
+    { name: "admin-dashboard", url: `${adminUrl}/dashboard/general`, pass: (s) => s === 200 },
+  ];
+  report(await Promise.all(checks.map(runHttpCheck)));
+};
+
+const checkDeployment = async () => {
   const env = Env.pick({ PUBLIC_URL: true, TELEGRAM_BOT_TOKEN: true }).safeParse(process.env);
   if (!env.success) {
     console.error(z.prettifyError(env.error));
@@ -57,10 +84,7 @@ if (import.meta.main) {
   const ports = (process.env.CHECK_ADMIN_PORTS ?? "8001,8084").split(",");
 
   const results = await Promise.all([
-    ...httpChecks(base, ports).map(async (check) => {
-      const s = await status(check);
-      return { name: check.name, pass: check.pass(s), detail: `got ${s ?? "no response"}` };
-    }),
+    ...httpChecks(base, ports).map(runHttpCheck),
     telegram(token, "getWebhookInfo")
       .map((info) => webhookIssues(info as WebhookInfo, webhookUrl(base), Date.now() / 1000))
       .match(
@@ -69,7 +93,10 @@ if (import.meta.main) {
       ),
   ]);
 
-  const lines = results.map((r) => (r.pass ? `PASS ${r.name}` : `FAIL ${r.name}: ${r.detail}`));
-  console.log(redact(lines.join("\n"), [token]));
-  process.exit(results.every((r) => r.pass) ? 0 : 1);
+  report(results, [token]);
+};
+
+if (import.meta.main) {
+  if (process.argv.includes("--local")) await checkLocal();
+  else await checkDeployment();
 }
