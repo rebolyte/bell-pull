@@ -13,8 +13,8 @@ if [[ ! -f "$PROJECT_ROOT/.env" ]]; then
 fi
 source "$PROJECT_ROOT/.env"
 
-if [[ -z "${VPS_IP:-}" ]] || [[ -z "${VPS_USER:-}" ]]; then
-    echo "Error: VPS_IP and VPS_USER must be set in .env"
+if [[ -z "${VPS_TS_IP:-}" ]] || [[ -z "${VPS_USER:-}" ]]; then
+    echo "Error: VPS_TS_IP and VPS_USER must be set in .env"
     exit 1
 fi
 
@@ -84,6 +84,6 @@ trap - ERR
 gh release create "$TAG" --title "Release $TAG" --generate-notes
 
 # Deploy to VPS
-ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_IP} "COMPOSE_DIR=${VPS_COMPOSE_DIR} bash -s" < "$SCRIPT_DIR/restart-container.sh"
+ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_TS_IP} "COMPOSE_DIR=${VPS_COMPOSE_DIR} bash -s" < "$SCRIPT_DIR/restart-container.sh"
 
 echo "Deployed $TAG!"
