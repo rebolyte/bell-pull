@@ -1,6 +1,6 @@
 import { Result } from "neverthrow";
 import * as z from "zod";
-import type { LLMMessageParam } from "../../services/llm.ts";
+import type { LLMMessageParam, LLMTextRequest } from "../../services/llm.ts";
 import { parseToResult } from "../../utils/validate.ts";
 
 // TODO we may also want to do kysely's helper here or in db service
@@ -32,6 +32,7 @@ export const CreateMessageInputSchema = z.object({
   message: z.string().min(1).max(4000),
   isBot: z.boolean().default(false),
   llmContext: z.custom<LLMMessageParam[]>((v) => Array.isArray(v)).optional(),
+  llmRequest: z.custom<LLMTextRequest>((v) => typeof v === "object" && v !== null).optional(),
 });
 
 export type Message = z.output<typeof MessageSchema>;
@@ -47,4 +48,5 @@ export const toInsert = (msg: z.output<typeof CreateMessageInputSchema>) => ({
   isBot: msg.isBot ? 1 : 0,
   message: msg.message,
   llmContext: msg.llmContext?.length ? JSON.stringify(msg.llmContext) : null,
+  llmRequest: msg.llmRequest ? JSON.stringify(msg.llmRequest) : null,
 });

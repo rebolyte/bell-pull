@@ -116,6 +116,35 @@ describe("Daily Briefing", () => {
       }
     });
 
+    it("stores the full LLM request on the first chunk only", async () => {
+      const h = await createTestHarness({
+        anthropic: { responses: [`${"a".repeat(3000)}\n${"b".repeat(3000)}`] },
+        config: { RATE_LIMIT_DELAY_MS: 0 },
+      });
+
+      try {
+        const result = await sendDailyBriefing(makeMockBot(h.mockApi), h.container, "123");
+        expect(result._unsafeUnwrap()).toHaveLength(2);
+
+        const rows = await h.container.db
+          .selectFrom("messages")
+          .select("llmRequest")
+          .orderBy("id")
+          .execute();
+        const sent = h.mockAnthropic.requests[0];
+
+        expect(sent.system).toBeTruthy();
+        expect(JSON.parse(rows[0].llmRequest!)).toEqual({
+          messages: sent.messages,
+          systemPrompt: sent.system,
+          effort: "medium",
+        });
+        expect(rows[1].llmRequest).toBeNull();
+      } finally {
+        await h.cleanup();
+      }
+    });
+
     it("returns error when no chat ID configured", async () => {
       const h = await createTestHarness({
         anthropic: { responses: ["test"] },

@@ -32,6 +32,7 @@ export interface MessagesTable {
   message: string;
   isBot: number;
   llmContext: string | null;
+  llmRequest: string | null; // JSON
   createdAt: Generated<string>;
 }
 

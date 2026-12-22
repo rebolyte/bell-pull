@@ -5,6 +5,7 @@ import { sendAndStoreMessage } from "./lib.ts";
 import { makeBriefingPrompt, type TelegramPrompts } from "./prompt.ts";
 import { configSchema, resolvePrompts } from "./schema.ts";
 import { AppError, appError } from "../../errors.ts";
+import type { LLMTextRequest } from "../../services/llm.ts";
 import type { Deps } from "../../types/index.ts";
 import type { CategorizedMemories } from "../../domains/memory/schema.ts";
 
@@ -35,11 +36,13 @@ const generateBriefingContent = (
     transcript,
   );
 
-  return llm.generateText({
+  const llmRequest: LLMTextRequest = {
     messages: [{ role: "user", content: briefingPrompt }],
     systemPrompt: prompts.backstory,
     effort: "medium",
-  });
+  };
+
+  return llm.generateText(llmRequest).map((content) => ({ content, llmRequest }));
 };
 
 export const sendDailyBriefing = (
@@ -66,10 +69,11 @@ export const sendDailyBriefing = (
         generateBriefingContent(deps, prompts, memories, transcript, finalToday),
       );
     })
-    .andThen((content) =>
+    .andThen(({ content, llmRequest }) =>
       sendAndStoreMessage({
         msgCtx: { api: bot.api, chatId: finalChatId },
         content,
+        llmRequest,
         messagesDomain: deps.messages,
         config: deps.config,
         retry: deps.telegram.retry,
