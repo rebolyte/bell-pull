@@ -84,6 +84,7 @@ trap - ERR
 gh release create "$TAG" --title "Release $TAG" --generate-notes
 
 # Deploy to VPS
-ssh -p ${VPS_SSH_PORT:-22} ${VPS_USER}@${VPS_TS_IP} "COMPOSE_DIR=${VPS_COMPOSE_DIR} bash -s -- --check" < "$SCRIPT_DIR/restart-container.sh"
+VPS_SSH_PORT="${VPS_SSH_PORT:-22}" VPS_USER="$VPS_USER" VPS_TS_IP="$VPS_TS_IP" \
+    VPS_COMPOSE_DIR="$VPS_COMPOSE_DIR" bash "$SCRIPT_DIR/deploy-to-vps.sh"
 
 echo "Deployed $TAG!"

@@ -22,6 +22,9 @@ jobs:
         with:
           bun-version-file: package.json
 
+      - name: Install check dependencies
+        run: bun install --frozen-lockfile --production --ignore-scripts
+
       - name: Bump calver
         id: version
         run: |
@@ -86,4 +89,4 @@ jobs:
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_TS_IP" "COMPOSE_DIR=$VPS_COMPOSE_DIR bash -s -- --check" < scripts/restart-container.sh
+          bash scripts/deploy-to-vps.sh
