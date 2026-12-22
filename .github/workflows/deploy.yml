@@ -86,4 +86,8 @@ jobs:
           echo "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
           echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          bash scripts/deploy.sh --vps-only
+          ssh_args=(-p "$VPS_SSH_PORT" "$VPS_USER@$VPS_TS_IP")
+          printf -v compose_dir '%q' "$VPS_COMPOSE_DIR"
+          ssh "${ssh_args[@]}" "COMPOSE_DIR=$compose_dir bash -s" < scripts/restart-container.sh
+          public_url=$(ssh "${ssh_args[@]}" 'docker exec bellpull printenv PUBLIC_URL')
+          PUBLIC_URL="$public_url" bun scripts/check.ts

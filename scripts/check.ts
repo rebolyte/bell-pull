@@ -6,17 +6,22 @@ if (!/^https?:\/\//i.test(base) || !URL.canParse(base)) {
   process.exit(1);
 }
 
-const status = await fetch(`${base}/health`, {
-  redirect: "manual",
-  signal: AbortSignal.timeout(5000),
-}).then(
-  (response) => response.status,
-  () => null,
-);
+for (let attempt = 1; attempt <= 5; attempt++) {
+  const status = await fetch(`${base}/health`, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(5000),
+  }).then(
+    (response) => response.status,
+    () => null,
+  );
 
-if (status === 200) {
-  console.log("PASS /health");
-} else {
-  console.error(`FAIL /health: ${status === null ? "no response" : `HTTP ${status}`}`);
-  process.exitCode = 1;
+  if (status === 200) {
+    console.log("PASS /health");
+    process.exit(0);
+  }
+  console.error(
+    `FAIL /health (${attempt}/5): ${status === null ? "no response" : `HTTP ${status}`}`,
+  );
+  if (attempt < 5) await Bun.sleep(3000);
 }
+process.exitCode = 1;

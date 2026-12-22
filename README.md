@@ -158,6 +158,8 @@ See docs [here](https://grammy.dev/guide/deployment-types#how-to-use-webhooks) a
 mise run deploy
 ```
 
+The local deploy checks `/health` at the `PUBLIC_URL` in your local environment after restarting the VPS container.
+
 ### Deploy from GitHub Actions
 
 Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH and runs the post-deploy check.
