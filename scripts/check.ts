@@ -46,15 +46,14 @@ export const webhookIssues = (info: WebhookInfo, expectedUrl: string, nowS: numb
 const status = ({ url, init }: HttpCheck) =>
   ResultAsync.fromPromise(
     fetch(url, { ...init, redirect: "manual", signal: AbortSignal.timeout(5000) }),
-    (error) => (error instanceof Error ? error.name : "request failed"),
-  ).match(
-    (res) => ({ status: res.status, detail: `got ${res.status}` }),
-    (error) => ({ status: null, detail: `no HTTP response (${error})` }),
-  );
+    String,
+  )
+    .map((res) => res.status as Status)
+    .unwrapOr(null);
 
 const runHttpCheck = async (check: HttpCheck): Promise<CheckResult> => {
-  const response = await status(check);
-  return { name: check.name, pass: check.pass(response.status), detail: response.detail };
+  const s = await status(check);
+  return { name: check.name, pass: check.pass(s), detail: `got ${s ?? "no response"}` };
 };
 
 const report = (results: CheckResult[], secrets: string[] = []) => {
@@ -74,7 +73,7 @@ const checkLocal = async () => {
   report(await Promise.all(checks.map(runHttpCheck)));
 };
 
-const checkTelegram = (token: string, base: string): Promise<CheckResult> =>
+const checkTelegram = (token: string, base: string) =>
   telegram(token, "getWebhookInfo")
     .map((info) => webhookIssues(info as WebhookInfo, webhookUrl(base), Date.now() / 1000))
     .match(
@@ -84,9 +83,10 @@ const checkTelegram = (token: string, base: string): Promise<CheckResult> =>
 
 const checkDeployment = async (mode: "all" | "http" | "telegram") => {
   const schema = Env.pick({ PUBLIC_URL: true, TELEGRAM_BOT_TOKEN: true });
-  const env = (mode === "http" ? schema.partial({ TELEGRAM_BOT_TOKEN: true }) : schema).safeParse(
-    mode === "http" ? { PUBLIC_URL: process.env.PUBLIC_URL } : process.env,
-  );
+  const env = (mode === "http" ? schema.partial({ TELEGRAM_BOT_TOKEN: true }) : schema).safeParse({
+    PUBLIC_URL: process.env.PUBLIC_URL,
+    TELEGRAM_BOT_TOKEN: mode === "http" ? undefined : process.env.TELEGRAM_BOT_TOKEN,
+  });
   if (!env.success) {
     console.error(z.prettifyError(env.error));
     process.exit(1);
