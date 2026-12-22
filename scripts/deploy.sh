@@ -12,18 +12,18 @@ deploy_to_vps() {
     printf -v compose_dir '%q' "$VPS_COMPOSE_DIR"
 
     "${ssh_cmd[@]}" "COMPOSE_DIR=$compose_dir bash -s" < "$SCRIPT_DIR/restart-container.sh"
+    public_url=$("${ssh_cmd[@]}" "docker exec bellpull printenv PUBLIC_URL")
 
-    echo "Running post-deploy checks..."
+    echo "Checking public health..."
     for attempt in 1 2 3 4 5; do
         sleep 3
-        if public_url=$("${ssh_cmd[@]}" "docker exec bellpull sh -c 'bun scripts/check.ts --telegram-only >&2 && printenv PUBLIC_URL'") &&
-            PUBLIC_URL="$public_url" bun "$SCRIPT_DIR/check-http.ts"; then
+        if PUBLIC_URL="$public_url" bun "$SCRIPT_DIR/check.ts"; then
             return 0
         fi
         echo "Check attempt $attempt/5 failed"
     done
 
-    echo "Error: post-deploy check failed; Bell Pull is still deployed" >&2
+    echo "Error: public health check failed; Bell Pull is still deployed" >&2
     return 1
 }
 
