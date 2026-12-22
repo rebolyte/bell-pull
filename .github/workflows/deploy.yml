@@ -59,7 +59,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Push commit and tag
-        run: git push origin HEAD:main "v${{ steps.version.outputs.version }}"
+        run: git push --atomic origin HEAD:main "v${{ steps.version.outputs.version }}"
 
       - name: Create release
         env:
