@@ -140,7 +140,6 @@ networks:
 Notes:
 
 - Restrict port 8084 to your own devices with [Tailscale ACLs](https://tailscale.com/kb/1018/acls).
-- Set `ADMIN_BASIC_AUTH=user:pass` in `.env` too if you want the app itself to require auth on 8001, regardless of how it's reached.
 - Avoid mounting `~/bell-pull-env` into any other container (DB viewers, etc.).
 
 ### Telegram setup

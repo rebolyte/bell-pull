@@ -23,10 +23,6 @@ const ConfigSchema = z.object({
   ANTHROPIC_MODEL: z.string().default("claude-haiku-5-5"),
   ANTHROPIC_MAX_TOKENS: z.coerce.number().default(16000),
   TIMEZONE: z.string().default("America/Los_Angeles"),
-  ADMIN_BASIC_AUTH: z
-    .string()
-    .regex(/^[^:]+:.+$/, "ADMIN_BASIC_AUTH must be user:pass")
-    .optional(),
   PUBLIC_URL: z.url().optional(),
   ADMIN_URL: z.url().optional(),
 });
@@ -51,7 +47,6 @@ export const createConfig = (overrides: Partial<AppConfig> = {}): AppConfig => {
     ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL,
     ANTHROPIC_MAX_TOKENS: process.env.ANTHROPIC_MAX_TOKENS,
     TIMEZONE: process.env.TIMEZONE,
-    ADMIN_BASIC_AUTH: process.env.ADMIN_BASIC_AUTH,
     PUBLIC_URL: process.env.PUBLIC_URL,
     ADMIN_URL: process.env.ADMIN_URL,
     ...overrides,

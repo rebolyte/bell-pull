@@ -1,7 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { honoLogger } from "@logtape/hono";
-import { basicAuth } from "hono/basic-auth";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { csrf } from "hono/csrf";
@@ -46,29 +45,18 @@ const makeBaseApp = (
   return app;
 };
 
-const parseBasicAuth = (raw: string | undefined) => {
-  const i = raw?.indexOf(":") ?? -1;
-  return raw && i > 0 ? { username: raw.slice(0, i), password: raw.slice(i + 1) } : null;
-};
-
-const skipHealth =
-  (guard: MiddlewareHandler): MiddlewareHandler =>
-  (c, next) =>
-    c.req.path === "/health" ? next() : guard(c, next);
-
 export const makeServers = async (
   container: Container,
   opts: ServerOptions = { enableCrons: true },
 ): Promise<ServerApps> => {
   await loadSettings(container);
 
-  const adminAuth = parseBasicAuth(container.config.ADMIN_BASIC_AUTH);
   const publicApp = makeBaseApp(container, {
     guards: [cors(), bodyLimit({ maxSize: MAX_PUBLIC_BODY_BYTES })],
     exposeErrors: false,
   });
   const adminApp = makeBaseApp(container, {
-    guards: [csrf(), ...(adminAuth ? [skipHealth(basicAuth(adminAuth))] : [])],
+    guards: [csrf()],
     exposeErrors: true,
   });
 
