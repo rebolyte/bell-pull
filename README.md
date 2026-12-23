@@ -160,27 +160,17 @@ mise run deploy
 
 ### Rollback
 
-SSH to the VPS over Tailscale and run these commands from the directory containing `docker-compose.yml` (`VPS_COMPOSE_DIR`). Choose a previously deployed version from GitHub Releases; image tags omit the leading `v` (for example, release `v2026.06.1` uses `2026.06.1`).
+From your local checkout, with the same VPS settings in `.env` and Tailscale access used by `deploy.sh`:
 
 ```bash
-export BELLPULL_TAG=2026.06.1 # replace with the known-good version
-docker compose pull bellpull
-docker compose up -d bellpull
-docker compose ps bellpull
-docker compose logs --tail=100 bellpull
+mise run rollback -- 2026.12.5
+# or
+bash scripts/rollback.sh v2026.12.5
 ```
 
-Confirm the running image and public health endpoint:
+Replace the example with a known-good version from GitHub Releases. The script accepts either the release tag or image version, sets `BELLPULL_TAG` for the remote Compose commands, pulls and restarts `bellpull`, then checks the public health endpoint. It does not build an image or create a release.
 
-```bash
-docker inspect --format '{{.Config.Image}}' bellpull
-PUBLIC_URL=$(docker exec bellpull printenv PUBLIC_URL)
-curl --fail "${PUBLIC_URL%/}/health"
-```
-
-To keep the rollback pinned across SSH sessions and deploys, set `BELLPULL_TAG` in the `.env` beside `docker-compose.yml`. The service's `env_file` (`~/bell-pull/.env`) supplies container settings; it only controls Compose image interpolation if it is also the Compose project's `.env`. An exported shell value overrides the Compose `.env` value.
-
-To return to `latest`, remove the persistent pin, run `unset BELLPULL_TAG`, then repeat the pull and up commands. Rollback changes the image only; it does not restore the database. Check compatibility with any migrations applied since the selected version before rolling back.
+The tag override applies only to this restart. The next normal deploy uses the configured Compose tag (default: `latest`). Rollback changes the image only; it does not restore the database. Check compatibility with migrations applied since the selected version.
 
 ### Deploy from GitHub Actions
 
