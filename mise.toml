@@ -36,6 +36,7 @@ docker_run = "docker run --rm -p 8000:8000 -p 127.0.0.1:8001:8001 -v $(pwd)/data
 set_webhook = "bun scripts/set-webhook.ts"
 check = "bun scripts/check.ts"
 deploy = "bash ./scripts/deploy.sh && mise run check"
+rollback = "bash ./scripts/rollback.sh"
 
 [tools]
 bun = '1.4.5'
