@@ -168,13 +168,13 @@ mise run rollback -- 2026.12.5
 bash scripts/rollback.sh v2026.12.5
 ```
 
-Replace the example with a known-good version from GitHub Releases. The script accepts either the release tag or image version, sets `BELLPULL_TAG` for the remote Compose commands, pulls and restarts `bellpull`, then checks the public health endpoint. It does not build an image or create a release.
+Replace the example with a known-good version from GitHub Releases. The script sets `BELLPULL_TAG` for the remote Compose commands, then pulls and restarts `bellpull`.
 
 The tag override applies only to this restart. The next normal deploy uses the configured Compose tag (default: `latest`). Rollback changes the image only; it does not restore the database. Check compatibility with migrations applied since the selected version.
 
 ### Deploy from GitHub Actions
 
-Run the `Deploy` workflow manually from the Actions tab on `main`. It bumps the calver version, builds and pushes the image to GHCR, tags and releases, then restarts the container on the VPS over SSH and runs the post-deploy check.
+Run the `Deploy` workflow manually from the Actions tab on `main`.
 
 The runner joins the tailnet as an ephemeral `tag:ci` node and SSHes to the VPS over Tailscale, so public SSH stays closed.
 
